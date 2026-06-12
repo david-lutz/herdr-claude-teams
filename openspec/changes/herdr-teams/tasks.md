@@ -17,30 +17,30 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 3. Fake herdr socket + regression spine
 
-- [ ] 3.1 Build a hermetic fake herdr socket server (newline-delimited JSON-RPC) answering at least `pane.split`, `pane.list`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.focus`, `pane.resize`, `pane.close`, and the focused-pane query, with inspectable recorded requests.
+- [x] 3.1 Build a hermetic fake herdr socket server (newline-delimited JSON-RPC) answering at least `pane.split`, `pane.list`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.focus`, `pane.resize`, `pane.close`, and the focused-pane query, with inspectable recorded requests.
 - [ ] 3.2 Write the FAILING end-to-end regression (ported from cmux's `tmux_sequence`): drive `display-message → split-window → select-layout → resize-pane → list-panes` through the shim against the fake socket; assert `%paneid` outputs, one-id-per-line `list-panes`, and that the leader stays focused. (Covers `tmux-translation`: teammate-launch sequence.)
 
 ## 4. Argument parser (per-verb flag semantics)
 
-- [ ] 4.1 Failing tests over a SET of invocations: `-l 70%` binds as size for `split-window`; `-l` is the literal switch for `send-keys`; `--` ends flag parsing; clustered `-vP` expands to `-v -P`. (Covers `tmux-translation`: per-verb argument parsing.)
-- [ ] 4.2 Implement the per-verb parser (value-flags vs bool-flags table + clustered-flag expansion) to pass 4.1.
+- [x] 4.1 Failing tests over a SET of invocations: `-l 70%` binds as size for `split-window`; `-l` is the literal switch for `send-keys`; `--` ends flag parsing; clustered `-vP` expands to `-v -P`. (Covers `tmux-translation`: per-verb argument parsing.)
+- [x] 4.2 Implement the per-verb parser (value-flags vs bool-flags table + clustered-flag expansion) to pass 4.1.
 
 ## 5. Id translation
 
-- [ ] 5.1 Failing tests: pane id renders as `%<id>`; `-t %<id>` strips back to the herdr id; an emitted id supplied in a later separate invocation resolves with no persisted state. (Covers `tmux-translation`: id translation.)
-- [ ] 5.2 Implement the sigil map (`%`/`@`/`$`) and id canonicalization per the Spike-A outcome.
+- [x] 5.1 Failing tests: pane id renders as `%<id>`; `-t %<id>` strips back to the herdr id; an emitted id supplied in a later separate invocation resolves with no persisted state. (Covers `tmux-translation`: id translation.)
+- [x] 5.2 Implement the sigil map (`%`/`@`/`$`) and id canonicalization per the Spike-A outcome.
 
 ## 6. Socket client
 
-- [ ] 6.1 Failing tests against the fake socket: a request/response round-trip; an `{"error":…}` reply surfaces as a Python-side failure; connect uses `HERDR_SOCKET_PATH`.
-- [ ] 6.2 Implement the newline-delimited JSON-RPC client (one connect per call, no shared state).
+- [x] 6.1 Failing tests against the fake socket: a request/response round-trip; an `{"error":…}` reply surfaces as a Python-side failure; connect uses `HERDR_SOCKET_PATH`.
+- [x] 6.2 Implement the newline-delimited JSON-RPC client (one connect per call, no shared state).
 
 ## 7. Format renderer and key map
 
-- [ ] 7.1 Failing tests: `#{session_name}:#{window_index}` renders for a target pane's window; `#{pane_id}` renders `%<id>`; an unknown `#{…}` field renders empty. (Covers `tmux-translation`: display-message.)
-- [ ] 7.2 Implement the `#{…}` substitutor.
-- [ ] 7.3 Failing tests over the SET of supported keys (`Enter`/`C-m`, `Tab`/`C-i`, `Space`, `BSpace`, `Escape`/`C-[`, `C-c`/`C-d`/`C-z`/`C-l`): each maps to its byte sequence; no supported token is delivered as its literal name. (Covers `tmux-translation`: send-keys key map.)
-- [ ] 7.4 Implement the key map.
+- [x] 7.1 Failing tests: `#{session_name}:#{window_index}` renders for a target pane's window; `#{pane_id}` renders `%<id>`; an unknown `#{…}` field renders empty. (Covers `tmux-translation`: display-message.)
+- [x] 7.2 Implement the `#{…}` substitutor.
+- [x] 7.3 Failing tests over the SET of supported keys (`Enter`/`C-m`, `Tab`/`C-i`, `Space`, `BSpace`, `Escape`/`C-[`, `C-c`/`C-d`/`C-z`/`C-l`): each maps to its byte sequence; no supported token is delivered as its literal name. (Covers `tmux-translation`: send-keys key map.)
+- [x] 7.4 Implement the key map.
 
 ## 8. Verb handlers
 

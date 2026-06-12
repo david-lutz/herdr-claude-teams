@@ -1,12 +1,16 @@
-"""tmux `#{...}` format-string rendering for display-message / list-* -F.
+"""tmux ``#{...}`` format-string rendering for display-message / list-* ``-F``.
 
-Supports at least #{pane_id}, #{session_name}, #{window_index}; unknown fields
-render empty (tmux-like). Implemented in tasks 7.1-7.2.
+Substitutes supported fields from a context mapping; unknown fields render as the
+empty string (tmux-like) rather than erroring.
 Spec: tmux-translation "display-message renders tmux format fields".
 """
 
 from __future__ import annotations
 
+import re
 
-def render(fmt: str, context: dict[str, str]) -> str:  # pragma: no cover - stub
-    raise NotImplementedError("format.render — task 7.2")
+_FIELD = re.compile(r"#\{([^}]*)\}")
+
+
+def render(fmt: str, context: dict[str, str]) -> str:
+    return _FIELD.sub(lambda m: context.get(m.group(1), ""), fmt)

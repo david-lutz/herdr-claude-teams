@@ -1,16 +1,63 @@
 """Newline-delimited JSON-RPC client for the herdr Unix socket.
 
-One connect per call, no shared state (design D4). Connects to HERDR_SOCKET_PATH.
-Request: {"id","method","params"} -> response {"result"} / {"error"}.
-Implemented in tasks 6.1-6.2. Spec: tmux-translation socket calls.
+One connect per call, no shared state (design D4). Resolves the socket from the
+``socket_path`` argument or ``HERDR_SOCKET_PATH``. Request
+``{"id","method","params"}`` -> success ``result`` payload, or raises
+``HerdrError`` on an ``{"error":...}`` reply.
 """
 
 from __future__ import annotations
 
+import itertools
+import json
+import os
+import socket
+
+_ids = itertools.count(1)
+
 
 class HerdrError(Exception):
-    """A herdr socket call returned an {"error": ...} reply."""
+    """A herdr socket call returned an ``{"error": ...}`` reply."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
 
 
-def call(method: str, params: dict | None = None, *, socket_path: str | None = None):  # pragma: no cover - stub
-    raise NotImplementedError("socket_client.call — task 6.2")
+def resolve_socket_path(socket_path: str | None = None) -> str:
+    path = socket_path or os.environ.get("HERDR_SOCKET_PATH")
+    if not path:
+        raise RuntimeError("HERDR_SOCKET_PATH is not set and no socket_path given")
+    return path
+
+
+def call(
+    method: str,
+    params: dict | None = None,
+    *,
+    socket_path: str | None = None,
+    timeout: float = 5.0,
+) -> dict:
+    path = resolve_socket_path(socket_path)
+    request = {"id": f"herdr-teams:{next(_ids)}", "method": method, "params": params or {}}
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(path)
+        sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    finally:
+        sock.close()
+
+    response = json.loads(buf.decode("utf-8"), strict=False)
+    error = response.get("error")
+    if error:
+        raise HerdrError(error.get("code", "error"), error.get("message", ""))
+    return response.get("result", {})

@@ -11,9 +11,9 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 2. Project scaffolding
 
-- [ ] 2.1 Initialize the project with `uv` (`uv init`, `pyproject.toml` + committed `uv.lock`); create the `herdr_teams/` package with module stubs: `shim`, `launcher`, `argparse_tmux`, `ids`, `socket_client`, `format`, `keys`, `verbs`. Keep runtime deps empty (stdlib-only per design D2a).
-- [ ] 2.2 Add the test harness as a uv dev dependency and a single `./test` entry that runs the whole suite via `uv run` and returns a combined exit code.
-- [ ] 2.3 Add the two on-PATH executables: a `herdr-teams` entry point and a generated `tmux` shim that execs plain `python3 -m herdr_teams.shim "$@"` (no `uv run` in the per-call path, per design D2a).
+- [x] 2.1 Initialize the project with `uv` (`pyproject.toml` + committed `uv.lock`); create the `herdr_teams/` package with module stubs: `shim`, `launcher`, `argparse_tmux`, `ids`, `socket_client`, `format`, `keys`, `verbs`. Runtime deps empty (stdlib-only per design D2a).
+- [x] 2.2 Add the test harness (`pytest` as a uv dev dependency) and a `./test` entry that runs the whole suite via `uv run` and returns its exit code.
+- [x] 2.3 Add the two on-PATH executables: the `herdr-teams` console entry point (pyproject `[project.scripts]`) and `launcher.materialize_shim_dir()`, which generates a `tmux` shim that execs the interpreter directly (`sys.executable -m herdr_teams.shim "$@"`, no `uv run` in the per-call path, per D2a).
 
 ## 3. Fake herdr socket + regression spine
 

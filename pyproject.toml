@@ -1,0 +1,25 @@
+[project]
+name = "herdr-teams"
+version = "0.0.1"
+description = "Run Claude Code agent-teams inside herdr by shimming tmux onto herdr's socket API."
+readme = "README.md"
+requires-python = ">=3.11"
+# Runtime is stdlib-only by design (see design.md D2a). Do not add runtime deps
+# without revisiting that decision — the per-call tmux shim must stay dependency-light.
+dependencies = []
+
+[project.scripts]
+herdr-teams = "herdr_teams.launcher:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["herdr_teams"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

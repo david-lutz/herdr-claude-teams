@@ -1,0 +1,3 @@
+#!/bin/sh
+# Run the entire test suite via uv and return its exit code.
+exec uv run --quiet pytest "$@"

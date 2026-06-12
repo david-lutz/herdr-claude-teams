@@ -100,6 +100,19 @@ Gated by an env flag (e.g. `HERDR_TEAMS_DEBUG`), each invocation appends a struc
 ### D11 — Test spine: fake herdr socket + ported regression
 A hermetic fake herdr socket server (à la cmux's `FakeCmuxState`) answers the JSON-RPC methods. The first failing test ports cmux's `tmux_sequence` regression to herdr: drive `display-message → split-window → select-layout → resize-pane → list-panes` and assert the `%paneid` stdout and that the leader stays focused. Pure units (arg parser, key map, `#{…}` renderer, id mapping) are tested as classifiers over **sets** of inputs, not single examples.
 
+## Verified herdr socket contract (0.6.10)
+
+Captured from the live socket and by logging the `herdr` CLI's own wire format:
+
+- **Envelope:** request `{"id","method","params"}`; success `{"id","result":{"type":…,…}}`; error `{"id","error":{"code","message"}}` (no `ok` wrapper).
+- **`pane.split` targets via `target_pane_id`, NOT `pane_id`** — `{target_pane_id, direction:"right"|"down", ratio?:float, focus?:bool}` → `{type:"pane_info", pane:{pane_id,tab_id,workspace_id,…}}`. (A `pane_id` field is silently ignored, which makes the split fall back to the *focused* pane — a latent bug avoided. `--current` omits `target_pane_id`.)
+- **`pane.send_text`** `{pane_id, text}` → `{type:"ok"}`; **`pane.send_keys`** `{pane_id, keys:[…]}` → `{type:"ok"}`.
+- **`pane.read`** `{pane_id, source:"visible"|"recent"|"recent_unwrapped"|"detection", lines, format:"text"|"ansi", strip_ansi:bool}` → `{type:"pane_read", read:{text, truncated, revision, …}}` (text at `result.read.text`).
+- **`pane.close`** `{pane_id}`; **`pane.get`** `{pane_id}` → `{type:"pane_info", pane:{…}}`; **`pane.resize`** `{pane_id?, direction, amount?}` → `{type:"pane_resize", resize:{…}}`.
+- **`pane.list`** → `{type:"pane_list", panes:[{pane_id, tab_id, workspace_id, focused, …}]}`.
+- **`workspace.create`** → `{type:"workspace_created", workspace, root_pane, tab}`; **`tab.create`** `{workspace_id,…}` → `{type:"tab_created", tab, root_pane}`; **`tab.list`** `{workspace_id}` → `{type:"tab_list", tabs:[…]}`; **`workspace.list`** → `{type:"workspace_list", workspaces:[…]}`.
+- **No absolute pane focus.** Methods include `pane.focus_direction` (directional), `tab.focus`, `workspace.focus`, but no "focus pane by id". `select-pane -t` is therefore best-effort: focus the pane's tab/workspace (it cannot pin a specific sibling pane). Not load-bearing for the teammate flow, since each verb carries its own `-t` target.
+
 ## Risks / Trade-offs
 
 - **Coupling to Claude Code's tmux usage** (verbs/flags can change across versions) → regression test mirroring the observed sequence + D10 trace log; document the validated Claude version.

@@ -110,15 +110,16 @@ The shim SHALL translate `list-panes` into `pane.list` and `list-windows` into `
 
 ### Requirement: navigation and lifecycle verbs map to herdr operations
 
-The shim SHALL translate the following verbs to herdr socket operations: `select-pane`→pane focus, `select-window`→tab focus, `kill-pane`→pane close, `kill-window`→tab close, `resize-pane`→pane resize, `rename-window`→tab rename, `new-window`→tab create, `new-session`→workspace create, and `has-session`→a workspace existence check.
+The shim SHALL translate the following verbs to herdr socket operations: `select-pane`→best-effort focus of the pane's tab (herdr exposes no absolute pane focus), `select-window`→tab focus, `kill-pane`→pane close, `kill-window`→tab close, `resize-pane`→pane resize, `rename-window`→tab rename, `new-window`→tab create, `new-session`→workspace create, and `has-session`→a workspace existence check.
 
 #### Scenario: kill-pane closes the herdr pane
 - **WHEN** the shim handles `kill-pane -t %p`
 - **THEN** it calls `pane.close` for pane `%p`
 
-#### Scenario: select-pane focuses the herdr pane
-- **WHEN** the shim handles `select-pane -t %p`
-- **THEN** it calls the herdr pane-focus operation for pane `%p`
+#### Scenario: select-pane focuses the pane's tab (best-effort)
+- **WHEN** the shim handles `select-pane -t %p` (without cosmetic `-P`/`-T`)
+- **THEN** it focuses the tab containing pane `%p` via `tab.focus`
+- **AND** exits zero (herdr has no absolute pane-focus operation to pin the specific pane)
 
 ### Requirement: cosmetic and option verbs are accepted as no-ops
 

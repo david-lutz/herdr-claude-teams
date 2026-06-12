@@ -28,6 +28,7 @@ class FakeHerdrState:
             {"pane_id": leader_pane, "tab_id": self.tab, "workspace_id": ws, "focused": True}
         ]
         self.pane_text: dict[str, str] = {}
+        self.aliases: dict[str, str] = {}  # e.g. HERDR_PANE_ID "p_5" -> "wLEAD-1"
         self._errors: dict[str, dict] = {}  # method -> error to return
 
     # --- test helpers -------------------------------------------------
@@ -56,6 +57,7 @@ class FakeHerdrState:
         return f"{ws}-{self._counter[ws]}"
 
     def _require_pane(self, pid: str) -> dict:
+        pid = self.aliases.get(pid, pid)
         p = self.pane(pid)
         if p is None:
             raise _RpcError("pane_not_found", f"pane {pid} not found")

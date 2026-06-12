@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 
 from . import format as fmt
-from . import ids, keys
+from . import ids, keys, trace
 from .argparse_tmux import canonical_verb, parse
 from .socket_client import call
 
@@ -257,6 +257,7 @@ _HANDLERS = {
 
 def dispatch(verb: str, args: list[str]) -> int:
     cverb = canonical_verb(verb)
+    trace.log("verb", verb=cverb, args=args)
     if cverb in NOOP_VERBS:
         return 0
     handler = _HANDLERS.get(cverb)

@@ -57,15 +57,15 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 9. Launcher
 
-- [ ] 9.1 herdr-env guard: proceeds with `HERDR_ENV=1` + reachable socket; exits non-zero without exec when absent. (Tests then impl. Covers `teams-launcher`: env guard.)
-- [ ] 9.2 Resolve the leader socket pane id (focused-pane query, Spike-B fallback) and export `TMUX_PANE=%<id>` and `TMUX=<sock>,<pid>,<session>`. (Tests then impl.)
-- [ ] 9.3 Set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` and prepend the shim dir to `PATH`; assert `tmux` resolves to the shim. (Tests then impl.)
-- [ ] 9.4 Exec `claude` with argument passthrough and propagate its exit status. (Tests then impl.)
-- [ ] 9.5 Assert no shell rc / herdr config / `~/.claude` file is written (no-global-state guarantee). (Tests then impl.)
+- [x] 9.1 herdr-env guard: proceeds with `HERDR_ENV=1` + reachable socket; exits non-zero without exec when absent. (Tests then impl. Covers `teams-launcher`: env guard.)
+- [x] 9.2 Resolve the leader socket pane id (focused-pane query, Spike-B fallback) and export `TMUX_PANE=%<id>` and `TMUX=<sock>,<pid>,<session>`. (Tests then impl.)
+- [x] 9.3 Set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` and prepend the shim dir to `PATH`; assert `tmux` resolves to the shim. (Tests then impl.)
+- [x] 9.4 Exec `claude` with argument passthrough and propagate its exit status. (Tests then impl.)
+- [x] 9.5 Assert no shell rc / herdr config / `~/.claude` file is written (no-global-state guarantee). (Tests then impl.)
 
 ## 10. Observability
 
-- [ ] 10.1 `HERDR_TEAMS_DEBUG`-gated trace: each invocation appends raw argv → parsed verb/flags → socket method+params → result/exit. (Tests then impl.)
+- [x] 10.1 `HERDR_TEAMS_DEBUG`-gated trace: each invocation appends raw argv → parsed verb/flags → socket method+params → result/exit. (Tests then impl.)
 
 ## 11. Integration and release
 

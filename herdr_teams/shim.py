@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys
 
-from . import verbs
+from . import trace, verbs
 from .socket_client import HerdrError
 
 _GLOBAL_VALUE_FLAGS = {"-L", "-S", "-f", "-T"}
@@ -31,7 +31,14 @@ def _split_global_opts(argv: list[str]) -> tuple[str | None, list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    trace.log("argv", argv=argv)
     verb, verb_args = _split_global_opts(argv)
+    code = _run(verb, verb_args)
+    trace.log("exit", verb=verb, code=code)
+    return code
+
+
+def _run(verb: str | None, verb_args: list[str]) -> int:
     if verb == "__version__":
         sys.stdout.write(_VERSION + "\n")
         return 0

@@ -13,6 +13,8 @@ import json
 import os
 import socket
 
+from . import trace
+
 _ids = itertools.count(1)
 
 
@@ -41,6 +43,7 @@ def call(
 ) -> dict:
     path = resolve_socket_path(socket_path)
     request = {"id": f"herdr-teams:{next(_ids)}", "method": method, "params": params or {}}
+    trace.log("rpc", method=method, params=params or {})
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(timeout)
@@ -59,5 +62,8 @@ def call(
     response = json.loads(buf.decode("utf-8"), strict=False)
     error = response.get("error")
     if error:
+        trace.log("rpc_error", method=method, code=error.get("code"))
         raise HerdrError(error.get("code", "error"), error.get("message", ""))
-    return response.get("result", {})
+    result = response.get("result", {})
+    trace.log("rpc_result", method=method, type=result.get("type") if isinstance(result, dict) else None)
+    return result

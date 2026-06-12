@@ -1,0 +1,76 @@
+"""§9 — launcher (spec: teams-launcher)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from _fake_herdr import FakeHerdr
+from herdr_teams import launcher
+
+
+class _ExecCalled(Exception):
+    def __init__(self, file, args, env):
+        self.file, self.args, self.env = file, args, env
+
+
+def _rec_exec(file, args, env):
+    raise _ExecCalled(file, args, env)
+
+
+def _herdr_env(monkeypatch, fake, tmp_path, pane_env_id="p_5"):
+    fake.state.aliases[pane_env_id] = "wX-1"
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_SOCKET_PATH", fake.path)
+    monkeypatch.setenv("HERDR_PANE_ID", pane_env_id)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / ".cache"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
+def test_guard_refuses_outside_herdr(monkeypatch):
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_SOCKET_PATH", raising=False)
+    called = []
+    code = launcher.main([], _exec=lambda *a: called.append(a))
+    assert code == 2
+    assert called == []
+
+
+def test_launcher_execs_claude_with_fake_tmux_env(monkeypatch, tmp_path):
+    with FakeHerdr(leader_pane="wX-1") as fake:
+        _herdr_env(monkeypatch, fake, tmp_path)
+        with pytest.raises(_ExecCalled) as ei:
+            launcher.main(["--resume", "foo"], _exec=_rec_exec)
+        call = ei.value
+        assert call.file == "claude"
+        assert list(call.args) == ["claude", "--resume", "foo"]  # passthrough
+        env = call.env
+        assert env["TMUX_PANE"] == "%wX-1"
+        assert env["TMUX"].startswith(f"{fake.path},") and env["TMUX"].endswith(",herdr")
+        assert env["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"] == "1"
+
+
+def test_shim_dir_is_first_on_path_and_resolves_tmux(monkeypatch, tmp_path):
+    with FakeHerdr(leader_pane="wX-1") as fake:
+        _herdr_env(monkeypatch, fake, tmp_path)
+        with pytest.raises(_ExecCalled) as ei:
+            launcher.main([], _exec=_rec_exec)
+        path_entries = ei.value.env["PATH"].split(os.pathsep)
+        shim_dir = path_entries[0]
+        assert (Path(shim_dir) / "tmux").exists()
+        assert os.access(Path(shim_dir) / "tmux", os.X_OK)
+
+
+def test_no_global_state_written(monkeypatch, tmp_path):
+    with FakeHerdr(leader_pane="wX-1") as fake:
+        _herdr_env(monkeypatch, fake, tmp_path)
+        with pytest.raises(_ExecCalled):
+            launcher.main([], _exec=_rec_exec)
+    # Nothing written under HOME except the cache shim dir.
+    assert not (tmp_path / ".zshrc").exists()
+    assert not (tmp_path / ".claude").exists()
+    assert not (tmp_path / ".config" / "herdr").exists()
+    assert (tmp_path / ".cache" / "herdr-teams" / "shim" / "tmux").exists()

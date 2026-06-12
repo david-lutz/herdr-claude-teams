@@ -4,10 +4,10 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 1. Spikes (resolve before designing the id layer)
 
-- [ ] 1.1 Spike A — id form: probe whether `pane.split -t`, `pane.send_text`, and `pane.read` accept the `HERDR_PANE_ID` (`p_N`) form. If yes, the id layer is pure sigil add/strip; if no, keep the `w<hex>-N` canonical with a focused-pane resolve. Record the decision in design.md.
-- [ ] 1.2 Spike B — leader resolve: confirm the pane running `herdr-teams` is the pane herdr reports as focused at startup, in both a single-pane and a multi-pane workspace. Define the fallback (resolve via `HERDR_PANE_ID`) if not reliable.
-- [ ] 1.3 Spike — teammate env prefix: capture a real teammate-launch `send-keys` from a live agent-teams run and record whether the `env K=V…` prefix includes `TMUX_PANE` (decides whether nested teams work out of the box).
-- [ ] 1.4 Spike — capture-pane usage: determine whether Claude relies on scrollback ranges (`-S/-E`) or only visible/recent capture, to set the required `pane.read` fidelity.
+- [x] 1.1 Spike A — id form: probe whether `pane.split -t`, `pane.send_text`, and `pane.read` accept the `HERDR_PANE_ID` (`p_N`) form. **RESULT:** all three accept `p_N` (herdr 0.6.10); bogus id → `pane_not_found`. Canonical stays `w<hex>-N` (responses use it). Recorded in design D4.
+- [x] 1.2 Spike B — leader resolve: confirm how `herdr-teams` identifies its own pane. **RESULT:** `pane.get($HERDR_PANE_ID)` returns the canonical `w<hex>-N` + `tab_id` + `workspace_id` — no focus assumption (probe pane was `focused:false`). Supersedes the focused-pane plan. Recorded in design D4.
+- [x] 1.3 Spike — teammate env prefix: record whether the teammate-launch `env K=V…` prefix includes `TMUX_PANE`. **RESULT (static, Claude 2.1.174):** prefix sets `TMUX` but NOT `TMUX_PANE`; Claude relies on real tmux auto-injecting it. herdr won't → shim should inject `TMUX_PANE=%<new-pane>` into the teammate `send-keys` payload. Decision on adding to specs/tasks is pending (see design Open Questions). Live logging-tmux confirmation still wanted.
+- [ ] 1.4 Spike — capture-pane usage: determine whether Claude relies on scrollback ranges (`-S/-E`) or only visible/recent capture. **STATUS: deferred to §11.2 (interactive).** Not statically extractable, and a live-run spike proved the tmux backend is unreachable headlessly — `teammateMode: auto` picks the in-process `Agent` backend in `-p` mode and forcing `tmux` hits a TTY-only setup dialog. MVP provisional mapping recorded in design Open Questions; confirm during interactive validation.
 
 ## 2. Project scaffolding
 
@@ -46,6 +46,7 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 - [ ] 8.1 `split-window` → `pane.split`: `-h`→right, `-v`→down, `-l` size honored, prints `%<new-id>` for `-P -F '#{pane_id}'`, leader stays focused. (Tests then impl.)
 - [ ] 8.2 `send-keys`: `-l -- "<text>"` → `pane.send_text` verbatim with no Enter; non-literal key tokens → translated bytes delivered. (Tests then impl.)
+- [ ] 8.2a `send-keys` TMUX_PANE injection: when a literal payload is a teammate-launch command (`cd … && env … <claude> …` targeting a pane), splice `TMUX_PANE=%<target-pane>` into its `env` assignments; leave non-launch payloads verbatim. Test as a classifier over launch vs non-launch payloads. (Covers `tmux-translation`: teammate TMUX_PANE. Confirm heuristic against the §1.4 live-run capture.)
 - [ ] 8.3 `capture-pane -p` → `pane.read` to stdout; visible vs recent/recent-unwrapped source mapping per Spike 1.4. (Tests then impl.)
 - [ ] 8.4 `display-message -p <fmt>` → render via section 7 to stdout. (Tests then impl.)
 - [ ] 8.5 `list-panes` → `pane.list` and `list-windows` → `tab.list`, one `-F`-formatted entry per line. (Tests then impl.)
@@ -69,5 +70,5 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 ## 11. Integration and release
 
 - [ ] 11.1 Live smoke test: against the running herdr socket, exercise create/split/read/close in a throwaway workspace and clean it up.
-- [ ] 11.2 Manual end-to-end: run `herdr-teams`, have Claude spawn a real teammate, confirm it appears as a herdr pane; record the validated herdr and Claude Code versions.
+- [ ] 11.2 Manual end-to-end (interactive — the only way to exercise the tmux backend): run `herdr-teams` in a real herdr pane, have Claude spawn a real teammate, confirm it appears as a herdr pane; record validated herdr + Claude Code versions. Also run once with a logging fake `tmux` ahead of the shim on PATH to capture the real verb/flag sequence and CLOSE spikes 1.3 (confirm no `TMUX_PANE` in the env prefix) and 1.4 (`capture-pane` flags); reconcile against the shim's verb table and the 8.2a heuristic.
 - [ ] 11.3 README: install (via `uv`), usage (`herdr-teams` in place of `claude`), uninstall, the documented capture-pane/nested-team limitations, and rollback (nothing global to undo).

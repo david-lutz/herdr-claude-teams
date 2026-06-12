@@ -66,6 +66,19 @@ The shim SHALL translate `send-keys`. With `-l`, the payload SHALL be delivered 
 - **THEN** it maps to its defined byte sequence
 - **AND** no supported token is delivered as its literal name
 
+### Requirement: Teammate launch receives its own TMUX_PANE
+
+Because herdr does not auto-inject `TMUX_PANE` into a pane's process the way tmux does, the shim SHALL ensure a teammate launched through the teammate-launch `send-keys` receives `TMUX_PANE` set to its own pane. When a `send-keys` literal payload is a teammate-launch command — an `env`-prefixed command line delivered to a target pane — the shim SHALL inject `TMUX_PANE=%<target-pane>` into that command's environment assignments. The shim SHALL NOT inject into `send-keys` payloads that are not teammate-launch commands.
+
+#### Scenario: TMUX_PANE is injected into the teammate launch
+- **WHEN** the shim handles `send-keys -t %p -l -- "cd /x && env A=1 <claude> <args>"`
+- **THEN** the payload delivered to pane `%p` includes `TMUX_PANE=%p` among its `env` assignments
+- **AND** the rest of the command line is preserved unchanged
+
+#### Scenario: Non-launch payloads are not rewritten
+- **WHEN** the shim handles a `send-keys -l` payload that is not an `env`-prefixed launch command (e.g. ordinary input text)
+- **THEN** the payload is delivered verbatim with no `TMUX_PANE` injected
+
 ### Requirement: capture-pane returns pane contents on stdout
 
 The shim SHALL translate `capture-pane -p` into a `pane.read` of the target pane and write the captured text to stdout. Visible capture SHALL map to the visible source; scrollback range or join flags SHALL map to the corresponding recent / recent-unwrapped source and line count.

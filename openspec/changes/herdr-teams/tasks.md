@@ -69,6 +69,6 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 11. Integration and release
 
-- [ ] 11.1 Live smoke test: against the running herdr socket, exercise create/split/read/close in a throwaway workspace and clean it up.
+- [x] 11.1 Live smoke test: against the running herdr socket, exercise create/split/read/close in a throwaway workspace and clean it up.
 - [ ] 11.2 Manual end-to-end (interactive — the only way to exercise the tmux backend): run `herdr-teams` in a real herdr pane, have Claude spawn a real teammate, confirm it appears as a herdr pane; record validated herdr + Claude Code versions. Also run once with a logging fake `tmux` ahead of the shim on PATH to capture the real verb/flag sequence and CLOSE spikes 1.3 (confirm no `TMUX_PANE` in the env prefix) and 1.4 (`capture-pane` flags); reconcile against the shim's verb table and the 8.2a heuristic.
-- [ ] 11.3 README: install (via `uv`), usage (`herdr-teams` in place of `claude`), uninstall, the documented capture-pane/nested-team limitations, and rollback (nothing global to undo).
+- [x] 11.3 README: install (via `uv`), usage (`herdr-teams` in place of `claude`), uninstall, the documented capture-pane/nested-team limitations, and rollback (nothing global to undo).

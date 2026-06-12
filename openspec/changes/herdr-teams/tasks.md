@@ -18,7 +18,7 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 ## 3. Fake herdr socket + regression spine
 
 - [x] 3.1 Build a hermetic fake herdr socket server (newline-delimited JSON-RPC) answering at least `pane.split`, `pane.list`, `pane.read`, `pane.send_text`, `pane.send_keys`, `pane.focus`, `pane.resize`, `pane.close`, and the focused-pane query, with inspectable recorded requests.
-- [ ] 3.2 Write the FAILING end-to-end regression (ported from cmux's `tmux_sequence`): drive `display-message → split-window → select-layout → resize-pane → list-panes` through the shim against the fake socket; assert `%paneid` outputs, one-id-per-line `list-panes`, and that the leader stays focused. (Covers `tmux-translation`: teammate-launch sequence.)
+- [x] 3.2 Write the FAILING end-to-end regression (ported from cmux's `tmux_sequence`): drive `display-message → split-window → select-layout → resize-pane → list-panes` through the shim against the fake socket; assert `%paneid` outputs, one-id-per-line `list-panes`, and that the leader stays focused. (Covers `tmux-translation`: teammate-launch sequence.)
 
 ## 4. Argument parser (per-verb flag semantics)
 
@@ -44,16 +44,16 @@ TDD throughout: for every behavior, write the failing test first, run it, add th
 
 ## 8. Verb handlers
 
-- [ ] 8.1 `split-window` → `pane.split`: `-h`→right, `-v`→down, `-l` size honored, prints `%<new-id>` for `-P -F '#{pane_id}'`, leader stays focused. (Tests then impl.)
-- [ ] 8.2 `send-keys`: `-l -- "<text>"` → `pane.send_text` verbatim with no Enter; non-literal key tokens → translated bytes delivered. (Tests then impl.)
-- [ ] 8.2a `send-keys` TMUX_PANE injection: when a literal payload is a teammate-launch command (`cd … && env … <claude> …` targeting a pane), splice `TMUX_PANE=%<target-pane>` into its `env` assignments; leave non-launch payloads verbatim. Test as a classifier over launch vs non-launch payloads. (Covers `tmux-translation`: teammate TMUX_PANE. Confirm heuristic against the §1.4 live-run capture.)
-- [ ] 8.3 `capture-pane -p` → `pane.read` to stdout; visible vs recent/recent-unwrapped source mapping per Spike 1.4. (Tests then impl.)
-- [ ] 8.4 `display-message -p <fmt>` → render via section 7 to stdout. (Tests then impl.)
-- [ ] 8.5 `list-panes` → `pane.list` and `list-windows` → `tab.list`, one `-F`-formatted entry per line. (Tests then impl.)
-- [ ] 8.6 Navigation/lifecycle: `select-pane`→focus, `select-window`→tab focus, `kill-pane`→close, `kill-window`→tab close, `resize-pane`→resize, `rename-window`→tab rename, `new-window`→tab create, `new-session`→workspace create, `has-session`→existence check. (Tests then impl.)
-- [ ] 8.7 No-op allowlist (`select-layout`, `set-option`/`set`, `setw`, `source-file`, `refresh-client`, `attach-session`, `detach-client`, cosmetic `select-pane -P/-T`): classified as no-op-success over the SET; nothing outside the allowlist is treated as a no-op. (Tests then impl.)
-- [ ] 8.8 Exit/stderr contract: success → exit 0; socket error → non-zero + stderr message; unsupported verb → non-zero naming the verb. (Tests then impl.)
-- [ ] 8.9 Run the section-3 regression and confirm it now passes.
+- [x] 8.1 `split-window` → `pane.split`: `-h`→right, `-v`→down, `-l` size honored, prints `%<new-id>` for `-P -F '#{pane_id}'`, leader stays focused. (Tests then impl.)
+- [x] 8.2 `send-keys`: `-l -- "<text>"` → `pane.send_text` verbatim with no Enter; non-literal key tokens → translated bytes delivered. (Tests then impl.)
+- [x] 8.2a `send-keys` TMUX_PANE injection: when a literal payload is a teammate-launch command (`cd … && env … <claude> …` targeting a pane), splice `TMUX_PANE=%<target-pane>` into its `env` assignments; leave non-launch payloads verbatim. Test as a classifier over launch vs non-launch payloads. (Covers `tmux-translation`: teammate TMUX_PANE. Confirm heuristic against the §1.4 live-run capture.)
+- [x] 8.3 `capture-pane -p` → `pane.read` to stdout; visible vs recent/recent-unwrapped source mapping per Spike 1.4. (Tests then impl.)
+- [x] 8.4 `display-message -p <fmt>` → render via section 7 to stdout. (Tests then impl.)
+- [x] 8.5 `list-panes` → `pane.list` and `list-windows` → `tab.list`, one `-F`-formatted entry per line. (Tests then impl.)
+- [x] 8.6 Navigation/lifecycle: `select-pane`→focus, `select-window`→tab focus, `kill-pane`→close, `kill-window`→tab close, `resize-pane`→resize, `rename-window`→tab rename, `new-window`→tab create, `new-session`→workspace create, `has-session`→existence check. (Tests then impl.)
+- [x] 8.7 No-op allowlist (`select-layout`, `set-option`/`set`, `setw`, `source-file`, `refresh-client`, `attach-session`, `detach-client`, cosmetic `select-pane -P/-T`): classified as no-op-success over the SET; nothing outside the allowlist is treated as a no-op. (Tests then impl.)
+- [x] 8.8 Exit/stderr contract: success → exit 0; socket error → non-zero + stderr message; unsupported verb → non-zero naming the verb. (Tests then impl.)
+- [x] 8.9 Run the section-3 regression and confirm it now passes.
 
 ## 9. Launcher
 

@@ -1,15 +1,19 @@
-"""tmux verb -> herdr socket-call dispatch table.
+"""tmux verb -> herdr socket-call dispatch.
 
-Translated verbs: split-window, send-keys, capture-pane, display-message,
-list-panes, list-windows, select-pane, select-window, kill-pane, kill-window,
-resize-pane, rename-window, new-window, new-session, has-session.
-No-op allowlist: select-layout, set-option/set, setw, source-file,
-refresh-client, attach-session, detach-client, cosmetic select-pane -P/-T.
-Unknown verbs hard-fail. Implemented in tasks 8.1-8.9.
-Spec: tmux-translation (most requirements).
+Each handler translates one tmux verb into herdr socket calls (via
+``socket_client``), printing tmux-shaped stdout where the verb produces output.
+Unknown verbs raise ``UnsupportedVerb``; cosmetic/option verbs are no-ops.
+Spec: tmux-translation.
 """
 
 from __future__ import annotations
+
+import sys
+
+from . import format as fmt
+from . import ids, keys
+from .argparse_tmux import canonical_verb, parse
+from .socket_client import call
 
 # Verbs accepted as no-ops (exit 0, no state-changing socket call).
 NOOP_VERBS: frozenset[str] = frozenset(
@@ -27,5 +31,235 @@ NOOP_VERBS: frozenset[str] = frozenset(
 )
 
 
-def dispatch(verb: str, args: list[str]) -> int:  # pragma: no cover - stub
-    raise NotImplementedError("verbs.dispatch — tasks 8.1-8.8")
+class UnsupportedVerb(Exception):
+    pass
+
+
+# --- helpers ---------------------------------------------------------
+
+def _pane_context(pane: dict) -> dict[str, str]:
+    pane_id = pane["pane_id"]
+    tab_id = pane.get("tab_id", "")
+    ws = pane.get("workspace_id", "")
+    return {
+        "pane_id": ids.to_tmux_pane(pane_id),
+        "pane_index": pane_id.rsplit("-", 1)[-1],
+        "window_id": ids.to_tmux_window(tab_id),
+        "window_index": tab_id.rsplit(":", 1)[-1] if ":" in tab_id else "0",
+        "window_name": ws,
+        "session_name": ws,
+        "session_id": ids.to_tmux_session(ws),
+    }
+
+
+def _ratio(parsed) -> float | None:
+    raw = parsed.value("-l") or parsed.value("-p")
+    if not raw:
+        return None
+    raw = raw.strip().rstrip("%")
+    try:
+        v = float(raw)
+    except ValueError:
+        return None
+    return v / 100.0 if v > 1 else v
+
+
+def _print(text: str, *, newline: bool = True) -> None:
+    sys.stdout.write(text + ("\n" if newline else ""))
+
+
+def _inject_tmux_pane(text: str, pane_sigil: str) -> str:
+    """8.2a: splice TMUX_PANE into a teammate-launch `cd … && env …` payload."""
+    marker = " && env "
+    if text.startswith("cd ") and marker in text:
+        head, sep, rest = text.partition(marker)
+        return f"{head}{sep}TMUX_PANE={pane_sigil} {rest}"
+    return text
+
+
+# --- handlers --------------------------------------------------------
+
+def _split_window(parsed) -> int:
+    direction = "right" if parsed.has("-h") else "down"
+    params: dict = {"direction": direction, "focus": False}  # keep leader focused
+    target = parsed.value("-t")
+    if target:
+        params["target_pane_id"] = ids.from_tmux_target(target)
+    ratio = _ratio(parsed)
+    if ratio is not None:
+        params["ratio"] = ratio
+    result = call("pane.split", params)
+    pane = result["pane"]
+    if parsed.has("-P"):
+        fmt_str = parsed.value("-F") or "#{pane_id}"
+        _print(fmt.render(fmt_str, _pane_context(pane)))
+    return 0
+
+
+def _send_keys(parsed) -> int:
+    pane_id = ids.from_tmux_target(parsed.value("-t") or "")
+    if parsed.has("-l"):
+        text = "".join(parsed.positional)
+        text = _inject_tmux_pane(text, ids.to_tmux_pane(pane_id))
+    else:
+        text = "".join(keys.translate_token(tok) for tok in parsed.positional)
+    call("pane.send_text", {"pane_id": pane_id, "text": text})
+    return 0
+
+
+def _capture_pane(parsed) -> int:
+    pane_id = ids.from_tmux_target(parsed.value("-t") or "")
+    source = "recent" if parsed.value("-S") else "visible"
+    params = {"pane_id": pane_id, "source": source, "format": "text", "strip_ansi": True}
+    result = call("pane.read", params)
+    _print(result["read"].get("text", ""), newline=False)
+    return 0
+
+
+def _resolve_pane(target: str) -> dict:
+    return call("pane.get", {"pane_id": ids.from_tmux_target(target)})["pane"]
+
+
+def _display_message(parsed) -> int:
+    if not parsed.has("-p"):
+        return 0
+    fmt_str = parsed.value("-F") or (parsed.positional[-1] if parsed.positional else "")
+    target = parsed.value("-t")
+    context = _pane_context(_resolve_pane(target)) if target else {}
+    _print(fmt.render(fmt_str, context))
+    return 0
+
+
+def _list_panes(parsed) -> int:
+    fmt_str = parsed.value("-F") or "#{pane_id}"
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    panes = call("pane.list", {})["panes"]
+    for pane in panes:
+        if target and pane.get("tab_id") != target and pane.get("workspace_id") != target:
+            continue
+        _print(fmt.render(fmt_str, _pane_context(pane)))
+    return 0
+
+
+def _list_windows(parsed) -> int:
+    fmt_str = parsed.value("-F") or "#{window_id}"
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    ws = target.split(":", 1)[0].split("-", 1)[0] if target else None
+    tabs = call("tab.list", {"workspace_id": ws} if ws else {})["tabs"]
+    for tab in tabs:
+        ctx = {
+            "window_id": ids.to_tmux_window(tab["tab_id"]),
+            "window_index": tab["tab_id"].rsplit(":", 1)[-1],
+            "session_name": tab.get("workspace_id", ""),
+        }
+        _print(fmt.render(fmt_str, ctx))
+    return 0
+
+
+def _select_pane(parsed) -> int:
+    if parsed.value("-P") or parsed.value("-T"):  # cosmetic style/title -> no-op
+        return 0
+    target = parsed.value("-t")
+    if target:
+        pane = _resolve_pane(target)
+        call("tab.focus", {"tab_id": pane["tab_id"]})  # best-effort: no absolute pane focus
+    return 0
+
+
+def _select_window(parsed) -> int:
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    if target:
+        call("tab.focus", {"tab_id": target})
+    return 0
+
+
+def _kill_pane(parsed) -> int:
+    call("pane.close", {"pane_id": ids.from_tmux_target(parsed.value("-t") or "")})
+    return 0
+
+
+def _kill_window(parsed) -> int:
+    call("tab.close", {"tab_id": ids.from_tmux_target(parsed.value("-t") or "")})
+    return 0
+
+
+def _resize_pane(parsed) -> int:
+    for flag, direction in (("-L", "left"), ("-R", "right"), ("-U", "up"), ("-D", "down")):
+        if parsed.has(flag):
+            params = {"pane_id": ids.from_tmux_target(parsed.value("-t") or ""), "direction": direction}
+            if parsed.positional:
+                try:
+                    params["amount"] = float(parsed.positional[0])
+                except ValueError:
+                    pass
+            call("pane.resize", params)
+            return 0
+    return 0  # -x/-y absolute resize has no clean herdr mapping; cosmetic no-op
+
+
+def _rename_window(parsed) -> int:
+    title = " ".join(parsed.positional).strip()
+    call("tab.rename", {"tab_id": ids.from_tmux_target(parsed.value("-t") or ""), "label": title})
+    return 0
+
+
+def _new_window(parsed) -> int:
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    ws = target.split(":", 1)[0].split("-", 1)[0] if target else None
+    params = {"focus": False}
+    if ws:
+        params["workspace_id"] = ws
+    if parsed.value("-n"):
+        params["label"] = parsed.value("-n")
+    result = call("tab.create", params)
+    if parsed.has("-P"):
+        _print(ids.to_tmux_pane(result["root_pane"]["pane_id"]))
+    return 0
+
+
+def _new_session(parsed) -> int:
+    params = {"focus": False}
+    if parsed.value("-s") or parsed.value("-n"):
+        params["label"] = parsed.value("-s") or parsed.value("-n")
+    result = call("workspace.create", params)
+    if parsed.has("-P"):
+        _print(ids.to_tmux_pane(result["root_pane"]["pane_id"]))
+    return 0
+
+
+def _has_session(parsed) -> int:
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    ws = target.split(":", 1)[0].split("-", 1)[0] if target else None
+    workspaces = call("workspace.list", {})["workspaces"]
+    if ws and not any(w["workspace_id"] == ws for w in workspaces):
+        return 1
+    return 0
+
+
+_HANDLERS = {
+    "split-window": _split_window,
+    "send-keys": _send_keys,
+    "capture-pane": _capture_pane,
+    "display-message": _display_message,
+    "list-panes": _list_panes,
+    "list-windows": _list_windows,
+    "select-pane": _select_pane,
+    "select-window": _select_window,
+    "kill-pane": _kill_pane,
+    "kill-window": _kill_window,
+    "resize-pane": _resize_pane,
+    "rename-window": _rename_window,
+    "new-window": _new_window,
+    "new-session": _new_session,
+    "has-session": _has_session,
+}
+
+
+def dispatch(verb: str, args: list[str]) -> int:
+    cverb = canonical_verb(verb)
+    if cverb in NOOP_VERBS:
+        return 0
+    handler = _HANDLERS.get(cverb)
+    if handler is None:
+        raise UnsupportedVerb(cverb)
+    return handler(parse(cverb, args))

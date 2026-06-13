@@ -13,7 +13,7 @@ import sys
 from . import format as fmt
 from . import ids, keys, trace
 from .argparse_tmux import canonical_verb, parse
-from .socket_client import call
+from .socket_client import HerdrError, call
 
 # Verbs accepted as no-ops (exit 0, no state-changing socket call).
 NOOP_VERBS: frozenset[str] = frozenset(
@@ -41,12 +41,44 @@ class UnsupportedVerb(Exception):
 
 # --- helpers ---------------------------------------------------------
 
+def resolve_target(target: str, *, socket_path: str | None = None) -> str | None:
+    """Map a ``%<terminal_id>`` pane target to the pane's current herdr ``pane_id``.
+
+    Reads live state via ``pane.list`` immediately before use (design D2), so
+    herdr renumbering between spawn and teardown cannot strand a cached id.
+    Returns ``None`` when no live pane carries that ``terminal_id`` (design D3:
+    the caller decides whether a miss is benign). Lives here, not in ``ids``, to
+    keep the sigil helpers free of socket I/O (design D5).
+
+    Future simplification: a herdr RPC that accepts the stable handle directly
+    (``pane.get``/``close``/``read`` keyed by ``terminal_id``) would drop this
+    extra ``pane.list`` round-trip entirely (design D2 alternative).
+    """
+    term_id = ids.from_tmux_target(target)
+    for pane in call("pane.list", {}, socket_path=socket_path)["panes"]:
+        if pane.get("terminal_id") == term_id:
+            return pane["pane_id"]
+    return None
+
+
+def _require_target(target: str) -> str:
+    """Resolve a pane target or raise ``pane_not_found`` (non-destructive verbs).
+
+    Per design D3, a vanished target is a genuine error for read/send/resize/
+    select — only ``kill-pane`` treats a miss as benign.
+    """
+    pane_id = resolve_target(target)
+    if pane_id is None:
+        raise HerdrError("pane_not_found", f"pane {target} not found")
+    return pane_id
+
+
 def _pane_context(pane: dict) -> dict[str, str]:
     pane_id = pane["pane_id"]
     tab_id = pane.get("tab_id", "")
     ws = pane.get("workspace_id", "")
     return {
-        "pane_id": ids.to_tmux_pane(pane_id),
+        "pane_id": ids.to_tmux_pane(pane["terminal_id"]),
         "pane_index": pane_id.rsplit("-", 1)[-1],
         "window_id": ids.to_tmux_window(tab_id),
         "window_index": tab_id.rsplit(":", 1)[-1] if ":" in tab_id else "0",
@@ -88,7 +120,7 @@ def _split_window(parsed) -> int:
     params: dict = {"direction": direction, "focus": False}  # keep leader focused
     target = parsed.value("-t")
     if target:
-        params["target_pane_id"] = ids.from_tmux_target(target)
+        params["target_pane_id"] = _require_target(target)
     ratio = _ratio(parsed)
     if ratio is not None:
         params["ratio"] = ratio
@@ -101,10 +133,12 @@ def _split_window(parsed) -> int:
 
 
 def _send_keys(parsed) -> int:
-    pane_id = ids.from_tmux_target(parsed.value("-t") or "")
+    target = parsed.value("-t") or ""
+    pane_id = _require_target(target)
     if parsed.has("-l"):
         text = "".join(parsed.positional)
-        text = _inject_tmux_pane(text, ids.to_tmux_pane(pane_id))
+        # Inject the stable Claude-facing id, not the resolved positional pane_id.
+        text = _inject_tmux_pane(text, ids.to_tmux_pane(ids.from_tmux_target(target)))
     else:
         text = "".join(keys.translate_token(tok) for tok in parsed.positional)
     call("pane.send_text", {"pane_id": pane_id, "text": text})
@@ -112,7 +146,7 @@ def _send_keys(parsed) -> int:
 
 
 def _capture_pane(parsed) -> int:
-    pane_id = ids.from_tmux_target(parsed.value("-t") or "")
+    pane_id = _require_target(parsed.value("-t") or "")
     source = "recent" if parsed.value("-S") else "visible"
     params = {"pane_id": pane_id, "source": source, "format": "text", "strip_ansi": True}
     result = call("pane.read", params)
@@ -121,7 +155,7 @@ def _capture_pane(parsed) -> int:
 
 
 def _resolve_pane(target: str) -> dict:
-    return call("pane.get", {"pane_id": ids.from_tmux_target(target)})["pane"]
+    return call("pane.get", {"pane_id": _require_target(target)})["pane"]
 
 
 def _display_message(parsed) -> int:
@@ -178,7 +212,10 @@ def _select_window(parsed) -> int:
 
 
 def _kill_pane(parsed) -> int:
-    call("pane.close", {"pane_id": ids.from_tmux_target(parsed.value("-t") or "")})
+    pane_id = resolve_target(parsed.value("-t") or "")
+    if pane_id is None:
+        return 0  # idempotent teardown: pane already reaped (design D3)
+    call("pane.close", {"pane_id": pane_id})
     return 0
 
 
@@ -190,7 +227,7 @@ def _kill_window(parsed) -> int:
 def _resize_pane(parsed) -> int:
     for flag, direction in (("-L", "left"), ("-R", "right"), ("-U", "up"), ("-D", "down")):
         if parsed.has(flag):
-            params = {"pane_id": ids.from_tmux_target(parsed.value("-t") or ""), "direction": direction}
+            params = {"pane_id": _require_target(parsed.value("-t") or ""), "direction": direction}
             if parsed.positional:
                 try:
                     params["amount"] = float(parsed.positional[0])

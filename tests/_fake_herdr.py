@@ -23,9 +23,15 @@ class FakeHerdrState:
         self.requests: list[tuple[str, dict]] = []
         self.workspace = ws
         self.tab = f"{ws}:1"
-        self._counter = {ws: int(leader_pane.split("-")[1])}
+        self._term_counter = 0
         self.panes: list[dict] = [
-            {"pane_id": leader_pane, "tab_id": self.tab, "workspace_id": ws, "focused": True}
+            {
+                "pane_id": leader_pane,
+                "terminal_id": self._next_term(),
+                "tab_id": self.tab,
+                "workspace_id": ws,
+                "focused": True,
+            }
         ]
         self.pane_text: dict[str, str] = {}
         self.aliases: dict[str, str] = {}  # e.g. HERDR_PANE_ID "p_5" -> "wLEAD-1"
@@ -52,9 +58,38 @@ class FakeHerdrState:
                 raise _RpcError("invalid_request", f"unknown method {method}")
             return fn(params)
 
-    def _next_pane(self, ws: str) -> str:
-        self._counter[ws] = self._counter.get(ws, 0) + 1
-        return f"{ws}-{self._counter[ws]}"
+    def _next_term(self) -> str:
+        """Monotonic, never-reused stable id (mirrors herdr's ``term_…``)."""
+        self._term_counter += 1
+        return f"term_{self._term_counter}"
+
+    def _next_index(self, tab_id: str, ws: str) -> str:
+        """Positional pane_id: the next 1-based index within the tab."""
+        n = sum(1 for p in self.panes if p["tab_id"] == tab_id)
+        return f"{ws}-{n + 1}"
+
+    def _renumber_tab(self, tab_id: str) -> None:
+        """Compact survivors' positional pane_ids to 1..k, mirroring herdr 0.6.10.
+
+        terminal_ids are untouched; pane_text and aliases follow the renamed
+        pane_ids so reads/closes against survivors keep working.
+        """
+        remap: dict[str, str] = {}
+        index = 0
+        for p in self.panes:
+            if p["tab_id"] != tab_id:
+                continue
+            index += 1
+            new_id = f"{p['workspace_id']}-{index}"
+            if new_id != p["pane_id"]:
+                remap[p["pane_id"]] = new_id
+                p["pane_id"] = new_id
+        for old, new in remap.items():
+            if old in self.pane_text:
+                self.pane_text[new] = self.pane_text.pop(old)
+        for alias, target in list(self.aliases.items()):
+            if target in remap:
+                self.aliases[alias] = remap[target]
 
     def _require_pane(self, pid: str) -> dict:
         pid = self.aliases.get(pid, pid)
@@ -75,9 +110,9 @@ class FakeHerdrState:
     def _m_pane_split(self, params):
         target = params.get("target_pane_id")
         base = self._require_pane(target) if target else next(p for p in self.panes if p["focused"])
-        new_id = self._next_pane(base["workspace_id"])
         pane = {
-            "pane_id": new_id,
+            "pane_id": self._next_index(base["tab_id"], base["workspace_id"]),
+            "terminal_id": self._next_term(),
             "tab_id": base["tab_id"],
             "workspace_id": base["workspace_id"],
             "focused": bool(params.get("focus", False)),
@@ -114,9 +149,11 @@ class FakeHerdrState:
         return {"type": "pane_resize", "resize": {}}
 
     def _m_pane_close(self, params):
-        pid = params["pane_id"]
-        self._require_pane(pid)
+        pid = self.aliases.get(params["pane_id"], params["pane_id"])
+        tab_id = self._require_pane(pid)["tab_id"]
         self.panes = [p for p in self.panes if p["pane_id"] != pid]
+        self.pane_text.pop(pid, None)
+        self._renumber_tab(tab_id)
         return {"type": "ok"}
 
     def _m_tab_focus(self, params):

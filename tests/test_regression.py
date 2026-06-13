@@ -20,28 +20,59 @@ def test_teammate_launch_sequence(monkeypatch, capsys):
             return code, capsys.readouterr().out
 
         # 1. locate the current window
-        code, out = run(["display-message", "-t", "%wL-1", "-p", "#{session_name}:#{window_index}"])
+        code, out = run(["display-message", "-t", "%term_1", "-p", "#{session_name}:#{window_index}"])
         assert code == 0 and out.strip() == "wL:1"
         window = out.strip()
 
         # 2. split an empty teammate pane, capture its id
-        code, out = run(["split-window", "-t", "%wL-1", "-h", "-l", "70%", "-P", "-F", "#{pane_id}"])
+        code, out = run(["split-window", "-t", "%term_1", "-h", "-l", "70%", "-P", "-F", "#{pane_id}"])
         assert code == 0
         new_pane = out.strip()
-        assert new_pane == "%wL-2"
+        assert new_pane == "%term_2"
 
         # 3. select-layout (no-op)
         code, _ = run(["select-layout", "-t", window, "main-vertical"])
         assert code == 0
 
         # 4. resize
-        code, _ = run(["resize-pane", "-t", "%wL-1", "-x", "30%"])
+        code, _ = run(["resize-pane", "-t", "%term_1", "-x", "30%"])
         assert code == 0
 
         # 5. enumerate panes
         code, out = run(["list-panes", "-t", window, "-F", "#{pane_id}"])
         assert code == 0
-        assert out.splitlines() == ["%wL-1", new_pane]
+        assert out.splitlines() == ["%term_1", new_pane]
 
         # leader stays focused throughout
         assert fake.state.pane("wL-1")["focused"] is True
+
+
+def test_sequential_teammate_teardown_closes_every_pane(monkeypatch, capsys):
+    """Spec: tmux-translation "Sequential teammate teardown closes every pane".
+
+    Reproduces the orphan-leak: closing the first teammate renumbers the second's
+    positional pane_id, so a cached id strands at the second close. With stable
+    terminal-id translation, both closes must succeed and only the leader remains.
+    """
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        monkeypatch.setenv("HERDR_SOCKET_PATH", fake.path)
+
+        def run(argv):
+            code = shim.main(argv)
+            return code, capsys.readouterr().out
+
+        # Discover the leader id the shim hands Claude, then spawn two teammates.
+        _, out = run(["list-panes", "-F", "#{pane_id}"])
+        leader = out.strip()
+        _, a = run(["split-window", "-t", leader, "-h", "-P", "-F", "#{pane_id}"])
+        _, b = run(["split-window", "-t", leader, "-h", "-P", "-F", "#{pane_id}"])
+        teammate_a, teammate_b = a.strip(), b.strip()
+        assert teammate_a != teammate_b
+
+        # Claude tears down sequentially using the ids the shim previously emitted.
+        code_a, _ = run(["kill-pane", "-t", teammate_a])
+        code_b, _ = run(["kill-pane", "-t", teammate_b])
+
+        assert code_a == 0
+        assert code_b == 0  # must not strand on renumbering
+        assert [p["pane_id"] for p in fake.state.panes] == ["wL-1"]  # only leader remains

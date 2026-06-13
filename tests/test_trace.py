@@ -17,7 +17,7 @@ def test_trace_records_argv_verb_rpc_and_exit(monkeypatch, tmp_path, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         monkeypatch.setenv("HERDR_SOCKET_PATH", fake.path)
         monkeypatch.setenv("HERDR_TEAMS_DEBUG", str(trace_file))
-        shim.main(["split-window", "-t", "%wL-1", "-h", "-P", "-F", "#{pane_id}"])
+        shim.main(["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
 
     events = _events(trace_file)
     kinds = [e["event"] for e in events]
@@ -25,8 +25,8 @@ def test_trace_records_argv_verb_rpc_and_exit(monkeypatch, tmp_path, capsys):
     assert "verb" in kinds
     assert "rpc" in kinds
     assert "exit" in kinds
-    rpc = next(e for e in events if e["event"] == "rpc")
-    assert rpc["method"] == "pane.split"
+    rpc_methods = [e["method"] for e in events if e["event"] == "rpc"]
+    assert rpc_methods == ["pane.list", "pane.split"]  # resolve target, then split
     exit_ev = next(e for e in events if e["event"] == "exit")
     assert exit_ev["code"] == 0
 

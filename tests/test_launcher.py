@@ -48,9 +48,21 @@ def test_launcher_execs_claude_with_fake_tmux_env(monkeypatch, tmp_path):
         assert call.file == "claude"
         assert list(call.args) == ["claude", "--resume", "foo"]  # passthrough
         env = call.env
-        assert env["TMUX_PANE"] == "%wX-1"
+        assert env["TMUX_PANE"] == "%term_1"  # leader's stable terminal id, not %wX-1
         assert env["TMUX"].startswith(f"{fake.path},") and env["TMUX"].endswith(",herdr")
         assert env["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"] == "1"
+
+
+def test_tmux_pane_uses_terminal_id_independent_of_focus_and_renumber(monkeypatch, tmp_path):
+    with FakeHerdr(leader_pane="wX-1") as fake:
+        _herdr_env(monkeypatch, fake, tmp_path)
+        # A second pane is created and focused, then a renumber happens — none of
+        # this changes the leader's stable terminal id.
+        fake.state.handle("pane.split", {"target_pane_id": "wX-1", "focus": True})  # wX-2 / term_2
+        fake.state.handle("pane.close", {"pane_id": "wX-2"})
+        with pytest.raises(_ExecCalled) as ei:
+            launcher.main([], _exec=_rec_exec)
+        assert ei.value.env["TMUX_PANE"] == "%term_1"
 
 
 def test_shim_dir_is_first_on_path_and_resolves_tmux(monkeypatch, tmp_path):

@@ -63,18 +63,13 @@ the command it types into the new pane; the shim additionally injects
   fidelity is provisional.
 - **`select-pane`** is best-effort (focuses the pane's tab — herdr has no absolute
   pane focus).
-- **Pane teardown can leak on sequential close.** herdr pane ids (`w<tab>-N`) are
-  *positional* — closing one pane compacts the indices of its siblings. Claude's
-  team teardown caches each teammate's pane id at spawn and closes panes in
-  sequence, so closing the first pane renumbers the others; a later
-  `kill-pane -t %…-N` then targets a now-stale index and fails with
-  `pane_not_found`, orphaning that pane. Because teammates are launched by
-  `send-keys` into the pane's shell (not as the pane's exec target), the orphan
-  falls back to a live shell prompt instead of self-closing on agent exit.
-  Real tmux `%id`s are stable/never-reused, which is what makes the same teardown
-  safe there. Fixing it needs a stable pane handle from herdr (or an
-  exec-launch model so panes self-close); the shim's `ids` translation is a pure
-  sigil map and faithfully forwards whatever id stability herdr provides.
+- **Teammate panes don't self-close on agent exit.** Teammates are launched by
+  `send-keys` into the pane's shell (not as the pane's exec target), so a pane
+  only closes when Claude explicitly tears it down — if the agent process exits
+  on its own, the pane falls back to a live shell prompt. Explicit teardown is
+  reliable: the shim's Claude-facing pane id is herdr's stable `terminal_id`
+  (resolved to the current positional `pane_id` per call), so sequential
+  `kill-pane`s close every pane even as herdr renumbers survivors.
 - macOS + herdr only.
 
 ## Uninstall / rollback

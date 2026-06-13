@@ -1,9 +1,16 @@
 """tmux <-> herdr id translation.
 
-Canonical id is the herdr socket form: pane ``w<hex>-N``, tab (window)
-``w<hex>:N``, workspace (session) ``w<hex>``. On the wire to Claude the tmux
-sigil is prepended (``%`` pane / ``@`` window / ``$`` session) and stripped when
-Claude supplies a target. Pure functions, no persisted state (design D4).
+The Claude-facing canonical **pane** id is the pane's stable ``terminal_id``
+(``term_…``), which survives herdr's positional renumbering — so a cached id
+never strands at teardown (design D1). Windows/sessions still use their herdr
+socket form (tab ``w<hex>:N``, workspace ``w<hex>``). On the wire to Claude a
+tmux sigil is prepended (``%`` pane / ``@`` window / ``$`` session) and stripped
+when Claude supplies a target.
+
+These helpers stay pure sigil string ops (no persisted state, design D4). A
+``%<terminal_id>`` target must then be mapped to the pane's *current* herdr
+``pane_id`` before a socket call; that resolution needs live state, so it lives
+in ``verbs.resolve_target`` (design D5), not here.
 Spec: tmux-translation "tmux/herdr id translation".
 """
 

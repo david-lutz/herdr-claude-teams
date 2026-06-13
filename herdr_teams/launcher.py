@@ -59,7 +59,7 @@ def resolve_leader_pane(env: dict) -> dict:
 def build_env(env: dict, leader_pane: dict, *, shim_dir: str, pid: int) -> dict:
     socket_path = env["HERDR_SOCKET_PATH"]
     new = dict(env)
-    new["TMUX_PANE"] = ids.to_tmux_pane(leader_pane["pane_id"])
+    new["TMUX_PANE"] = ids.to_tmux_pane(leader_pane["terminal_id"])
     new["TMUX"] = f"{socket_path},{pid},herdr"
     new["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"] = "1"
     new["PATH"] = f"{shim_dir}{os.pathsep}{env.get('PATH', '')}"

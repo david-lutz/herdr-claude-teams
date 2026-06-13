@@ -25,9 +25,21 @@ except FileNotFoundError:
 
 argvs = [e["argv"] for e in events if e.get("event") == "argv" and e.get("argv")]
 
+_GLOBAL_VALUE_FLAGS = {"-L", "-S", "-f", "-T"}
+
 
 def verb(a: list[str]) -> str:
-    return a[0] if a else ""
+    """First non-global-option token (mirrors the shim's global-opt stripping)."""
+    i = 0
+    while i < len(a):
+        tok = a[i]
+        if tok == "-V":
+            return "-V"
+        if tok.startswith("-") and tok != "-":
+            i += 2 if tok in _GLOBAL_VALUE_FLAGS else 1
+            continue
+        return tok
+    return ""
 
 
 print(f"# {len(argvs)} tmux invocations from {path}\n")

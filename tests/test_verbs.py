@@ -107,6 +107,8 @@ NOOP_INVOCATIONS = [
     ["refresh-client"],
     ["attach-session", "-t", "x"],
     ["detach-client"],
+    ["show", "-gv", "focus-events"],  # observed live in §11.2
+    ["show-options", "-g"],
 ]
 
 

@@ -66,16 +66,13 @@ def build_env(env: dict, leader_pane: dict, *, shim_dir: str, pid: int) -> dict:
     return new
 
 
-def main(argv: list[str] | None = None, *, _exec=os.execvpe) -> int:
+def main(argv: list[str] | None = None, *, _exec=os.execvpe, _exec_plain=os.execvp) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     env = dict(os.environ)
 
     if not in_herdr(env):
-        sys.stderr.write(
-            "herdr-claude-teams: must be run inside a herdr pane "
-            "(HERDR_ENV / HERDR_SOCKET_PATH not set)\n"
-        )
-        return 2
+        _exec_plain("claude", ["claude", *argv])
+        return 127
 
     try:
         leader = resolve_leader_pane(env)

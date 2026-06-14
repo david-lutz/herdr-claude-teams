@@ -30,13 +30,38 @@ def _herdr_env(monkeypatch, fake, tmp_path, pane_env_id="p_5"):
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
 
 
-def test_guard_refuses_outside_herdr(monkeypatch):
+def test_fallback_execs_claude_outside_herdr(monkeypatch):
     monkeypatch.delenv("HERDR_ENV", raising=False)
     monkeypatch.delenv("HERDR_SOCKET_PATH", raising=False)
     called = []
-    code = launcher.main([], _exec=lambda *a: called.append(a))
-    assert code == 2
-    assert called == []
+    code = launcher.main([], _exec_plain=lambda file, args: called.append((file, args)))
+    assert called == [("claude", ["claude"])]
+    assert code == 127
+
+
+def test_fallback_passes_argv_through(monkeypatch):
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_SOCKET_PATH", raising=False)
+    called = []
+    code = launcher.main(
+        ["--version", "foo", "bar"],
+        _exec_plain=lambda file, args: called.append((file, args)),
+    )
+    assert called == [("claude", ["claude", "--version", "foo", "bar"])]
+    assert code == 127
+
+
+def test_fallback_does_not_modify_env(monkeypatch):
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_SOCKET_PATH", raising=False)
+    snapshot = dict(os.environ)
+    env_at_call: dict = {}
+
+    def rec_exec_plain(file, args):
+        env_at_call.update(os.environ)
+
+    launcher.main([], _exec_plain=rec_exec_plain)
+    assert env_at_call == snapshot
 
 
 def test_launcher_execs_claude_with_fake_tmux_env(monkeypatch, tmp_path):

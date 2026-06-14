@@ -19,7 +19,7 @@ into herdr socket-API calls. No real tmux is involved.
 
 ```sh
 uv tool install .          # from a clone of this repo
-# or: uv tool install git+https://github.com/<you>/herdr-claude-teams
+# or: uv tool install git+https://github.com/david-lutz/herdr-claude-teams
 ```
 
 This puts `herdr-claude-teams` on your `PATH`.

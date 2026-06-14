@@ -3,6 +3,7 @@ name = "herdr-claude-teams"
 version = "0.0.1"
 description = "Run Claude Code agent-teams inside herdr by shimming tmux onto herdr's socket API."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 # Runtime is stdlib-only by design (see design.md D2a). Do not add runtime deps
 # without revisiting that decision — the per-call tmux shim must stay dependency-light.

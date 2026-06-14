@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from herdr_teams import ids
+from herdr_claude_teams import ids
 
 
 def test_pane_id_emitted_with_sigil():

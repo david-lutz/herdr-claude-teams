@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from _fake_herdr import FakeHerdr
-from herdr_teams import socket_client
+from herdr_claude_teams import socket_client
 
 
 def test_round_trip_ping(tmp_path):

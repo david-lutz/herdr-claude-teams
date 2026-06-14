@@ -42,7 +42,7 @@ def call(
     timeout: float = 5.0,
 ) -> dict:
     path = resolve_socket_path(socket_path)
-    request = {"id": f"herdr-teams:{next(_ids)}", "method": method, "params": params or {}}
+    request = {"id": f"herdr-claude-teams:{next(_ids)}", "method": method, "params": params or {}}
     trace.log("rpc", method=method, params=params or {})
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

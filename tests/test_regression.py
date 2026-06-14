@@ -8,7 +8,7 @@ herdr socket and asserts the tmux-shaped outputs. Spec: tmux-translation
 from __future__ import annotations
 
 from _fake_herdr import FakeHerdr
-from herdr_teams import shim
+from herdr_claude_teams import shim
 
 
 def test_teammate_launch_sequence(monkeypatch, capsys):

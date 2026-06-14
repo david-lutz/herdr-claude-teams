@@ -1,4 +1,4 @@
-"""tmux shim entry point: ``python -m herdr_teams.shim <tmux-args>``.
+"""tmux shim entry point: ``python -m herdr_claude_teams.shim <tmux-args>``.
 
 Strips leading tmux global options, dispatches the verb to a herdr translation,
 and exits with a tmux-shaped status (0 success / non-zero + stderr on socket

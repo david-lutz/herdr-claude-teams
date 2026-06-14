@@ -1,6 +1,6 @@
 """§11.1 — live smoke test against a real herdr server.
 
-Opt-in (set ``HERDR_TEAMS_LIVE=1``) so the default suite stays hermetic and does
+Opt-in (set ``HERDR_CLAUDE_TEAMS_LIVE=1``) so the default suite stays hermetic and does
 not mutate a running herdr session. Exercises create/split/read/close in a
 throwaway workspace and restores the prior focus.
 """
@@ -11,11 +11,11 @@ import os
 
 import pytest
 
-from herdr_teams import socket_client as sc
+from herdr_claude_teams import socket_client as sc
 
 pytestmark = pytest.mark.skipif(
-    not os.environ.get("HERDR_TEAMS_LIVE"),
-    reason="set HERDR_TEAMS_LIVE=1 to run against a real herdr server",
+    not os.environ.get("HERDR_CLAUDE_TEAMS_LIVE"),
+    reason="set HERDR_CLAUDE_TEAMS_LIVE=1 to run against a real herdr server",
 )
 
 
@@ -33,7 +33,7 @@ def test_live_create_split_read_close():
 
     focused_before = [p for p in sc.call("pane.list")["panes"] if p.get("focused")]
 
-    ws = sc.call("workspace.create", {"label": "herdr-teams-smoke", "focus": False})
+    ws = sc.call("workspace.create", {"label": "herdr-claude-teams-smoke", "focus": False})
     ws_id = ws["workspace"]["workspace_id"]
     root = ws["root_pane"]["pane_id"]
     try:

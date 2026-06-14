@@ -12,15 +12,15 @@ import sys
 import pytest
 
 MODULES = [
-    "herdr_teams",
-    "herdr_teams.argparse_tmux",
-    "herdr_teams.ids",
-    "herdr_teams.socket_client",
-    "herdr_teams.format",
-    "herdr_teams.keys",
-    "herdr_teams.verbs",
-    "herdr_teams.shim",
-    "herdr_teams.launcher",
+    "herdr_claude_teams",
+    "herdr_claude_teams.argparse_tmux",
+    "herdr_claude_teams.ids",
+    "herdr_claude_teams.socket_client",
+    "herdr_claude_teams.format",
+    "herdr_claude_teams.keys",
+    "herdr_claude_teams.verbs",
+    "herdr_claude_teams.shim",
+    "herdr_claude_teams.launcher",
 ]
 
 
@@ -30,7 +30,7 @@ def test_module_imports(name):
 
 
 def test_materialize_shim_dir_writes_executable_tmux(tmp_path):
-    from herdr_teams.launcher import materialize_shim_dir
+    from herdr_claude_teams.launcher import materialize_shim_dir
 
     shim = materialize_shim_dir(tmp_path / "shimbin", python="/usr/bin/python3")
 
@@ -38,11 +38,11 @@ def test_materialize_shim_dir_writes_executable_tmux(tmp_path):
     assert os.access(shim, os.X_OK), "generated tmux shim must be executable"
     body = shim.read_text(encoding="utf-8")
     assert body.startswith("#!/bin/sh")
-    assert 'exec "/usr/bin/python3" -m herdr_teams.shim "$@"' in body
+    assert 'exec "/usr/bin/python3" -m herdr_claude_teams.shim "$@"' in body
 
 
 def test_materialize_shim_dir_defaults_to_current_interpreter(tmp_path):
-    from herdr_teams.launcher import materialize_shim_dir
+    from herdr_claude_teams.launcher import materialize_shim_dir
 
     shim = materialize_shim_dir(tmp_path / "shimbin")
 

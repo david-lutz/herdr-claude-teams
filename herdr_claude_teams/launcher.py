@@ -1,4 +1,4 @@
-"""`herdr-teams` launcher entry point.
+"""`herdr-claude-teams` launcher entry point.
 
 Inside a herdr pane: resolves the leader pane (``pane.get($HERDR_PANE_ID)``),
 exports a fake tmux environment, enables agent-teams, prepends the shim dir to
@@ -29,7 +29,7 @@ def materialize_shim_dir(target_dir: str | os.PathLike[str], *, python: str | No
     shim_dir.mkdir(parents=True, exist_ok=True)
     shim_path = shim_dir / SHIM_NAME
     shim_path.write_text(
-        f'#!/bin/sh\nexec "{interpreter}" -m herdr_teams.shim "$@"\n',
+        f'#!/bin/sh\nexec "{interpreter}" -m herdr_claude_teams.shim "$@"\n',
         encoding="utf-8",
     )
     shim_path.chmod(shim_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -39,7 +39,7 @@ def materialize_shim_dir(target_dir: str | os.PathLike[str], *, python: str | No
 def default_shim_dir(env: dict | None = None) -> Path:
     env = env if env is not None else os.environ
     base = env.get("XDG_CACHE_HOME") or os.path.join(env.get("HOME", ""), ".cache")
-    return Path(base) / "herdr-teams" / "shim"
+    return Path(base) / "herdr-claude-teams" / "shim"
 
 
 def in_herdr(env: dict) -> bool:
@@ -72,7 +72,7 @@ def main(argv: list[str] | None = None, *, _exec=os.execvpe) -> int:
 
     if not in_herdr(env):
         sys.stderr.write(
-            "herdr-teams: must be run inside a herdr pane "
+            "herdr-claude-teams: must be run inside a herdr pane "
             "(HERDR_ENV / HERDR_SOCKET_PATH not set)\n"
         )
         return 2
@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None, *, _exec=os.execvpe) -> int:
     try:
         leader = resolve_leader_pane(env)
     except Exception as exc:  # noqa: BLE001 - report and refuse to launch
-        sys.stderr.write(f"herdr-teams: could not resolve leader pane: {exc}\n")
+        sys.stderr.write(f"herdr-claude-teams: could not resolve leader pane: {exc}\n")
         return 2
 
     shim_dir = default_shim_dir(env)
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None, *, _exec=os.execvpe) -> int:
 
     _exec("claude", ["claude", *argv], new_env)
     # Only reached if exec returns (e.g. claude not found, or a test double).
-    sys.stderr.write("herdr-teams: failed to exec claude\n")
+    sys.stderr.write("herdr-claude-teams: failed to exec claude\n")
     return 127
 
 

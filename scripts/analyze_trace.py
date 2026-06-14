@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Summarize a HERDR_TEAMS_DEBUG trace to close spikes 1.3 and 1.4.
+"""Summarize a HERDR_CLAUDE_TEAMS_DEBUG trace to close spikes 1.3 and 1.4.
 
 Usage:
-    python3 scripts/analyze_trace.py [tracefile]   # default: /tmp/herdr-teams-trace.log
+    python3 scripts/analyze_trace.py [tracefile]   # default: /tmp/herdr-claude-teams-trace.log
 
 Reads the JSON trace the shim writes (one object per line) and reports the tmux
 verb sequence, the exact `capture-pane` invocations (spike 1.4), and the
@@ -16,12 +16,12 @@ import json
 import sys
 from collections import Counter
 
-path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/herdr-teams-trace.log"
+path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/herdr-claude-teams-trace.log"
 
 try:
     events = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
 except FileNotFoundError:
-    sys.exit(f"no trace file at {path} — run herdr-teams with HERDR_TEAMS_DEBUG={path}")
+    sys.exit(f"no trace file at {path} — run herdr-claude-teams with HERDR_CLAUDE_TEAMS_DEBUG={path}")
 
 argvs = [e["argv"] for e in events if e.get("event") == "argv" and e.get("argv")]
 

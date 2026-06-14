@@ -1,4 +1,4 @@
-# herdr-teams
+# herdr-claude-teams
 
 Run Claude Code's experimental **agent-teams** feature inside
 [herdr](https://github.com/ogulcancelik/herdr) — teammates spawn as native herdr
@@ -19,19 +19,19 @@ into herdr socket-API calls. No real tmux is involved.
 
 ```sh
 uv tool install .          # from a clone of this repo
-# or: uv tool install git+https://github.com/<you>/herdr-teams
+# or: uv tool install git+https://github.com/<you>/herdr-claude-teams
 ```
 
-This puts `herdr-teams` on your `PATH`.
+This puts `herdr-claude-teams` on your `PATH`.
 
 ## Usage
 
-Inside a herdr pane, run `herdr-teams` **in place of `claude`** — all arguments
+Inside a herdr pane, run `herdr-claude-teams` **in place of `claude`** — all arguments
 pass through:
 
 ```sh
-herdr-teams                 # like `claude`
-herdr-teams --resume        # args are forwarded unchanged
+herdr-claude-teams                 # like `claude`
+herdr-claude-teams --resume        # args are forwarded unchanged
 ```
 
 The launcher detects the herdr pane (via `HERDR_ENV` / `HERDR_SOCKET_PATH` /
@@ -43,7 +43,7 @@ headless mode, which uses in-process teammates.)
 ## How it works
 
 ```
-herdr pane (you run herdr-teams)
+herdr pane (you run herdr-claude-teams)
   └─ exports TMUX/TMUX_PANE from HERDR_*, CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1,
      prepends a shim dir to PATH, execs claude
         claude → `tmux split-window …`, `send-keys …`, `capture-pane …`
@@ -75,11 +75,11 @@ the command it types into the new pane; the shim additionally injects
 ## Uninstall / rollback
 
 ```sh
-uv tool uninstall herdr-teams
-rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/herdr-teams"   # the generated shim dir
+uv tool uninstall herdr-claude-teams
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/herdr-claude-teams"   # the generated shim dir
 ```
 
-herdr-teams writes nothing to your shell rc, herdr config, or `~/.claude`, so
+herdr-claude-teams writes nothing to your shell rc, herdr config, or `~/.claude`, so
 there is no other state to undo.
 
 ## Development
@@ -87,9 +87,9 @@ there is no other state to undo.
 ```sh
 uv sync                    # create the environment
 ./test                     # run the whole suite (uv run pytest)
-HERDR_TEAMS_LIVE=1 ./test tests/test_live_smoke.py   # opt-in live smoke vs a real herdr
-HERDR_TEAMS_DEBUG=/tmp/trace.log herdr-teams          # JSON trace of every shim call
+HERDR_CLAUDE_TEAMS_LIVE=1 ./test tests/test_live_smoke.py   # opt-in live smoke vs a real herdr
+HERDR_CLAUDE_TEAMS_DEBUG=/tmp/trace.log herdr-claude-teams          # JSON trace of every shim call
 ```
 
-Runtime is standard-library only (see `openspec/changes/herdr-teams/design.md`,
+Runtime is standard-library only (see `openspec/changes/herdr-claude-teams/design.md`,
 decision D2a); `uv` manages the dev environment.

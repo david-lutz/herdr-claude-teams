@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from herdr_teams import format as fmt
-from herdr_teams import keys
+from herdr_claude_teams import format as fmt
+from herdr_claude_teams import keys
 
 
 def test_window_target_format_renders():

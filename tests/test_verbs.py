@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from _fake_herdr import FakeHerdr
-from herdr_teams import shim, verbs
+from herdr_claude_teams import shim, verbs
 
 
 def run(fake, monkeypatch, capsys, argv):

@@ -1,6 +1,6 @@
-"""HERDR_TEAMS_DEBUG-gated structured trace.
+"""HERDR_CLAUDE_TEAMS_DEBUG-gated structured trace.
 
-When ``HERDR_TEAMS_DEBUG`` is set (to a file path, or ``1`` for a default file in
+When ``HERDR_CLAUDE_TEAMS_DEBUG`` is set (to a file path, or ``1`` for a default file in
 the temp dir), each call appends a JSON line. Unset -> a single env check, no I/O.
 Spec/design: design D10. Implemented in task 10.1.
 """
@@ -14,11 +14,11 @@ import time
 
 
 def target() -> str | None:
-    value = os.environ.get("HERDR_TEAMS_DEBUG")
+    value = os.environ.get("HERDR_CLAUDE_TEAMS_DEBUG")
     if not value:
         return None
     if value == "1":
-        return os.path.join(tempfile.gettempdir(), "herdr-teams-trace.log")
+        return os.path.join(tempfile.gettempdir(), "herdr-claude-teams-trace.log")
     return value
 
 

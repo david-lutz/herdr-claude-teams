@@ -2,20 +2,20 @@
 
 ## Purpose
 
-The `herdr-teams` launcher prepares a herdr pane to run Claude Code's agent-teams feature: it verifies it is running inside herdr, fakes a tmux environment for the leader (so `teammateMode: auto` selects the tmux backend), enables agent-teams, installs the `tmux` shim ahead of any real tmux on `PATH`, and execs `claude`. It mutates only the exec'd `claude` process environment.
+The `herdr-claude-teams` launcher prepares a herdr pane to run Claude Code's agent-teams feature: it verifies it is running inside herdr, fakes a tmux environment for the leader (so `teammateMode: auto` selects the tmux backend), enables agent-teams, installs the `tmux` shim ahead of any real tmux on `PATH`, and execs `claude`. It mutates only the exec'd `claude` process environment.
 
 ## Requirements
 
 ### Requirement: Launcher requires a herdr pane environment
 
-The `herdr-teams` launcher SHALL run only when invoked inside a herdr pane, detected by `HERDR_ENV=1` together with a non-empty `HERDR_SOCKET_PATH`. When that environment is absent, the launcher SHALL exit non-zero with a diagnostic message and SHALL NOT exec `claude`.
+The `herdr-claude-teams` launcher SHALL run only when invoked inside a herdr pane, detected by `HERDR_ENV=1` together with a non-empty `HERDR_SOCKET_PATH`. When that environment is absent, the launcher SHALL exit non-zero with a diagnostic message and SHALL NOT exec `claude`.
 
 #### Scenario: Invoked inside a herdr pane
-- **WHEN** `herdr-teams` runs with `HERDR_ENV=1` and a reachable `HERDR_SOCKET_PATH`
+- **WHEN** `herdr-claude-teams` runs with `HERDR_ENV=1` and a reachable `HERDR_SOCKET_PATH`
 - **THEN** the launcher proceeds to configure the environment and exec `claude`
 
 #### Scenario: Invoked outside herdr
-- **WHEN** `herdr-teams` runs with `HERDR_ENV` unset, or `HERDR_SOCKET_PATH` empty/unset
+- **WHEN** `herdr-claude-teams` runs with `HERDR_ENV` unset, or `HERDR_SOCKET_PATH` empty/unset
 - **THEN** the launcher exits non-zero with a message explaining it must be run inside a herdr pane
 - **AND** `claude` is not executed
 
@@ -52,12 +52,12 @@ The launcher SHALL set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` and SHALL prepen
 The launcher SHALL replace its own process with `claude`, forwarding all of its own command-line arguments unchanged, so that flags such as `--version` or a starting prompt behave exactly as they would for a direct `claude` invocation.
 
 #### Scenario: Arguments are forwarded
-- **WHEN** `herdr-teams --version foo bar` is run inside a herdr pane
+- **WHEN** `herdr-claude-teams --version foo bar` is run inside a herdr pane
 - **THEN** `claude` is exec'd with arguments `--version foo bar`
 
 #### Scenario: Exit status comes from claude
 - **WHEN** the exec'd `claude` process exits with a given status
-- **THEN** the `herdr-teams` process exits with that same status
+- **THEN** the `herdr-claude-teams` process exits with that same status
 
 ### Requirement: Launcher does not configure teammate panes
 

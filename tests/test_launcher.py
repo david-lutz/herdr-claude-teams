@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from _fake_herdr import FakeHerdr
-from herdr_teams import launcher
+from herdr_claude_teams import launcher
 
 
 class _ExecCalled(Exception):
@@ -85,4 +85,4 @@ def test_no_global_state_written(monkeypatch, tmp_path):
     assert not (tmp_path / ".zshrc").exists()
     assert not (tmp_path / ".claude").exists()
     assert not (tmp_path / ".config" / "herdr").exists()
-    assert (tmp_path / ".cache" / "herdr-teams" / "shim" / "tmux").exists()
+    assert (tmp_path / ".cache" / "herdr-claude-teams" / "shim" / "tmux").exists()

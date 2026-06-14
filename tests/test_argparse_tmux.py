@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from herdr_teams.argparse_tmux import canonical_verb, parse
+from herdr_claude_teams.argparse_tmux import canonical_verb, parse
 
 
 def test_l_is_a_size_for_split_window():

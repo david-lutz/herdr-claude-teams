@@ -19,9 +19,15 @@ def test_teammate_launch_sequence(monkeypatch, capsys):
             code = shim.main(argv)
             return code, capsys.readouterr().out
 
-        # 1. locate the current window
+        # 1. locate the current window — session_name/window_index render the
+        # real herdr labels (display-only; not an addressable -t target here,
+        # unlike real tmux where session:window names double as targets).
         code, out = run(["display-message", "-t", "%term_1", "-p", "#{session_name}:#{window_index}"])
-        assert code == 0 and out.strip() == "wL:1"
+        assert code == 0 and out.strip() == "fake:1"
+
+        # capture the opaque window id used to target subsequent calls
+        code, out = run(["display-message", "-t", "%term_1", "-p", "#{window_id}"])
+        assert code == 0
         window = out.strip()
 
         # 2. split an empty teammate pane, capture its id

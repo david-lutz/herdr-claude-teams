@@ -253,6 +253,57 @@ def _kill_window(parsed) -> int:
     return 0
 
 
+def _rect_contains(outer: dict, inner: dict) -> bool:
+    return (
+        outer["x"] <= inner["x"]
+        and outer["y"] <= inner["y"]
+        and outer["x"] + outer["width"] >= inner["x"] + inner["width"]
+        and outer["y"] + outer["height"] >= inner["y"] + inner["height"]
+    )
+
+
+def _absolute_cells(raw: str, *, window_cells: int) -> float | None:
+    """man tmux resize-pane: -x/-y are lines/columns, or `%` of the *window* size."""
+    raw = raw.strip()
+    try:
+        if raw.endswith("%"):
+            return float(raw[:-1]) / 100.0 * window_cells
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _resize_pane_absolute(pane_id: str, raw_value: str, *, axis: str) -> int:
+    """axis: 'x' (width, left/right splits) or 'y' (height, top/bottom splits)."""
+    dim = "width" if axis == "x" else "height"
+    coord = "x" if axis == "x" else "y"
+    split_dir = "right" if axis == "x" else "down"
+    layout = call("pane.layout", {"pane_id": pane_id})["layout"]
+    pane_rect = next((p["rect"] for p in layout["panes"] if p["pane_id"] == pane_id), None)
+    if pane_rect is None:
+        return 0
+    candidates = [
+        s for s in layout["splits"]
+        if s["direction"] == split_dir and _rect_contains(s["rect"], pane_rect)
+    ]
+    if not candidates:
+        return 0  # no enclosing split on this axis — nothing to resize against
+    split = min(candidates, key=lambda s: s["rect"]["width"] * s["rect"]["height"])
+    split_rect = split["rect"]
+    target_cells = _absolute_cells(raw_value, window_cells=layout["area"][dim])
+    if target_cells is None:
+        return 0
+    target_pane_share = target_cells / split_rect[dim]
+    pane_is_source = pane_rect[coord] == split_rect[coord]
+    target_source_ratio = target_pane_share if pane_is_source else 1.0 - target_pane_share
+    delta = target_source_ratio - split["ratio"]
+    if abs(delta) < 1e-4:
+        return 0  # already at (or within noise of) the target
+    direction = ("right" if delta > 0 else "left") if axis == "x" else ("down" if delta > 0 else "up")
+    call("pane.resize", {"pane_id": pane_id, "direction": direction, "amount": abs(delta)})
+    return 0
+
+
 def _resize_pane(parsed) -> int:
     for flag, direction in (("-L", "left"), ("-R", "right"), ("-U", "up"), ("-D", "down")):
         if parsed.has(flag):
@@ -264,7 +315,12 @@ def _resize_pane(parsed) -> int:
                     pass
             call("pane.resize", params)
             return 0
-    return 0  # -x/-y absolute resize has no clean herdr mapping; cosmetic no-op
+    pane_id = _require_target(parsed.value("-t") or "")
+    if parsed.value("-x"):
+        return _resize_pane_absolute(pane_id, parsed.value("-x"), axis="x")
+    if parsed.value("-y"):
+        return _resize_pane_absolute(pane_id, parsed.value("-y"), axis="y")
+    return 0
 
 
 def _rename_window(parsed) -> int:

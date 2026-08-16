@@ -8,6 +8,7 @@ Spec: tmux-translation.
 
 from __future__ import annotations
 
+import re
 import sys
 
 from . import format as fmt
@@ -236,9 +237,14 @@ def _select_layout(parsed) -> int:
     if not target:
         return 0
     tab_id = ids.from_tmux_target(target)
+    # herdr's real positional pane_id is "w<ws>:p<n>" (e.g. "wN:p3"), not the
+    # fake test harness's "wL-<n>" — extract the trailing digits either way
+    # rather than assuming a separator (live-test-caught: the old rsplit("-")
+    # crashed with ValueError on every real call, silently killing the shim
+    # process before it ever reached pane.move).
     panes = sorted(
         (p for p in call("pane.list", {})["panes"] if p.get("tab_id") == tab_id),
-        key=lambda p: int(p["pane_id"].rsplit("-", 1)[-1]),
+        key=lambda p: int(re.search(r"(\d+)$", p["pane_id"]).group()),
     )
     if len(panes) < 3:
         return 0  # leader + 0 or 1 teammate is already a valid main-vertical shape

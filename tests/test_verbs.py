@@ -98,8 +98,71 @@ def test_resize_pane_exits_zero(monkeypatch, capsys):
         assert code == 0
 
 
+def move_params(fake):
+    return [p for (m, p) in fake.state.requests if m == "pane.move"]
+
+
+def _scripted_layout(fake, *, ratio=0.3):
+    area = {"x": 0, "y": 0, "width": 171, "height": 49}
+    return {
+        "area": dict(area),
+        "focused_pane_id": "wL-1",
+        "panes": [{"pane_id": p["pane_id"], "focused": p["focused"], "rect": dict(area)}
+                  for p in fake.state.panes],
+        "splits": [{"direction": "right", "id": "root", "ratio": ratio, "rect": dict(area)}],
+        "tab_id": fake.state.tab, "workspace_id": fake.state.workspace, "zoomed": False,
+    }
+
+
+def test_select_layout_main_vertical_rebuilds_three_pane_stack(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])  # wL-2
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])  # wL-3
+        fake.state.layout = _scripted_layout(fake, ratio=0.3)
+        run(fake, monkeypatch, capsys, ["select-layout", "-t", "wL:1", "main-vertical"])
+        moves = move_params(fake)
+        assert len(moves) == 4  # eject wL-2, eject wL-3, reinsert wL-2, reinsert wL-3
+        eject1, eject2, reinsert1, reinsert2 = moves
+        assert eject1 == {"pane_id": "wL-2",
+                           "destination": {"type": "new_tab", "workspace_id": "wL"}, "focus": False}
+        assert eject2 == {"pane_id": "wL-3",
+                           "destination": {"type": "new_tab", "workspace_id": "wL"}, "focus": False}
+        assert reinsert1 == {"pane_id": "wL-2", "focus": False, "destination": {
+            "type": "tab", "tab_id": "wL:1", "split": "right",
+            "target_pane_id": "wL-1", "ratio": 0.3}}
+        assert reinsert2 == {"pane_id": "wL-3", "focus": False, "destination": {
+            "type": "tab", "tab_id": "wL:1", "split": "down",
+            "target_pane_id": "wL-2", "ratio": 0.5}}
+
+
+def test_select_layout_main_vertical_equal_division_five_panes(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        for _ in range(4):
+            run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])  # wL-2..wL-5
+        fake.state.layout = _scripted_layout(fake, ratio=0.3)
+        run(fake, monkeypatch, capsys, ["select-layout", "-t", "wL:1", "main-vertical"])
+        moves = move_params(fake)
+        assert len(moves) == 8  # 4 ejects + 4 reinsertions (first + 3 chained)
+        reinsertions = moves[4:]
+        assert reinsertions[0]["destination"]["ratio"] == 0.3  # preserved main_ratio
+        assert [round(m["destination"]["ratio"], 4) for m in reinsertions[1:]] == [0.25, 0.3333, 0.5]
+        assert [m["destination"]["target_pane_id"] for m in reinsertions] == \
+            ["wL-1", "wL-2", "wL-3", "wL-4"]
+
+
+@pytest.mark.parametrize("teammate_count", [0, 1])
+def test_select_layout_main_vertical_noop_below_three_panes(monkeypatch, capsys, teammate_count):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        for _ in range(teammate_count):
+            run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-layout", "-t", "wL:1", "main-vertical"])
+        assert code == 0
+        assert move_params(fake) == []
+
+
 NOOP_INVOCATIONS = [
-    ["select-layout", "-t", "wL:1", "main-vertical"],
+    ["select-layout", "-t", "wL:1", "tiled"],
+    ["select-layout", "-t", "wL:1"],
     ["set-option", "-g", "status", "off"],
     ["set", "foo", "bar"],
     ["setw", "x", "y"],

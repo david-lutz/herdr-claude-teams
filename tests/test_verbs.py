@@ -98,6 +98,133 @@ def test_resize_pane_exits_zero(monkeypatch, capsys):
         assert code == 0
 
 
+def resize_params(fake):
+    return [p for (m, p) in fake.state.requests if m == "pane.resize"]
+
+
+def _right_split_layout(fake, *, ratio=0.3):
+    # Matches the real herdr `pane.layout` shape captured live: leader (source,
+    # left) at ratio's share, teammate (non-source, right) with the remainder.
+    area = {"x": 0, "y": 0, "width": 171, "height": 49}
+    leader_w = round(ratio * area["width"])
+    return {
+        "area": dict(area),
+        "focused_pane_id": "wL-1",
+        "panes": [
+            {"pane_id": "wL-1", "focused": True,
+             "rect": {"x": 0, "y": 0, "width": leader_w, "height": 49}},
+            {"pane_id": "wL-2", "focused": False,
+             "rect": {"x": leader_w, "y": 0, "width": 171 - leader_w, "height": 49}},
+        ],
+        "splits": [{"direction": "right", "id": "split_0_root", "ratio": ratio, "rect": dict(area)}],
+        "tab_id": fake.state.tab, "workspace_id": fake.state.workspace, "zoomed": False,
+    }
+
+
+def test_resize_pane_absolute_x_source_pane_percentage(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.layout = _right_split_layout(fake, ratio=0.3)
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_1", "-x", "50%"])
+        p = resize_params(fake)[0]
+        assert p["pane_id"] == "wL-1" and p["direction"] == "right"
+        assert p["amount"] == pytest.approx(0.2, abs=1e-3)
+
+
+def test_resize_pane_absolute_x_non_source_pane_percentage(monkeypatch, capsys):
+    # wL-2 is the non-source (right) side of the split — its share is
+    # (1 - splits[].ratio), so this must NOT be treated as if -x's percentage
+    # were already the source ratio (that would give amount=0.1, not 0.3).
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])  # creates wL-2
+        fake.state.layout = _right_split_layout(fake, ratio=0.3)
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_2", "-x", "40%"])
+        p = resize_params(fake)[0]
+        assert p["pane_id"] == "wL-2" and p["direction"] == "right"
+        assert p["amount"] == pytest.approx(0.3, abs=1e-3)
+
+
+def test_resize_pane_absolute_y_percentage(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        area = {"x": 0, "y": 0, "width": 171, "height": 49}
+        fake.state.layout = {
+            "area": dict(area),
+            "focused_pane_id": "wL-1",
+            "panes": [
+                {"pane_id": "wL-1", "focused": True,
+                 "rect": {"x": 0, "y": 0, "width": 171, "height": 20}},
+                {"pane_id": "wL-2", "focused": False,
+                 "rect": {"x": 0, "y": 20, "width": 171, "height": 29}},
+            ],
+            "splits": [{"direction": "down", "id": "split_0_root", "ratio": 0.4, "rect": dict(area)}],
+            "tab_id": fake.state.tab, "workspace_id": fake.state.workspace, "zoomed": False,
+        }
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_1", "-y", "70%"])
+        p = resize_params(fake)[0]
+        assert p["direction"] == "down"
+        assert p["amount"] == pytest.approx(0.3, abs=1e-3)
+
+
+def test_resize_pane_absolute_cells_no_percent_sign(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.layout = _right_split_layout(fake, ratio=0.3)  # split rect == area, width 171
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_1", "-x", "60"])
+        p = resize_params(fake)[0]
+        # 60 raw columns / 171 total = target share ~0.351, current ratio 0.3
+        assert p["direction"] == "right"
+        assert p["amount"] == pytest.approx(60 / 171 - 0.3, abs=1e-3)
+
+
+def test_resize_pane_absolute_percentage_uses_window_area_not_immediate_split(monkeypatch, capsys):
+    # Three-pane nested layout: root right-split (leader | stack), stack itself
+    # right-split into mid/right panes — the nested split's rect (width 120) is
+    # narrower than the window area (width 171). man tmux: -x's `%` is a
+    # percentage of the *window*, not of whichever split the pane happens to
+    # border, so this must resolve against `area`, not the nested split's rect.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])  # creates wL-2
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_2", "-h"])  # creates wL-3
+        area = {"x": 0, "y": 0, "width": 171, "height": 49}
+        fake.state.layout = {
+            "area": dict(area),
+            "focused_pane_id": "wL-1",
+            "panes": [
+                {"pane_id": "wL-1", "focused": True,
+                 "rect": {"x": 0, "y": 0, "width": 51, "height": 49}},
+                {"pane_id": "wL-2", "focused": False,
+                 "rect": {"x": 51, "y": 0, "width": 60, "height": 49}},
+                {"pane_id": "wL-3", "focused": False,
+                 "rect": {"x": 111, "y": 0, "width": 60, "height": 49}},
+            ],
+            "splits": [
+                {"direction": "right", "id": "split_0_root", "ratio": 0.3, "rect": dict(area)},
+                {"direction": "right", "id": "split_1_stack", "ratio": 0.5,
+                 "rect": {"x": 51, "y": 0, "width": 120, "height": 49}},
+            ],
+            "tab_id": fake.state.tab, "workspace_id": fake.state.workspace, "zoomed": False,
+        }
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_2", "-x", "20%"])
+        p = resize_params(fake)[0]
+        assert p["pane_id"] == "wL-2" and p["direction"] == "left"
+        # area-based: 0.2*171/120 - 0.5 = -0.215. A split-rect-based bug would
+        # instead give -0.3 (0.2 - 0.5) — the two must not coincide.
+        assert p["amount"] == pytest.approx(0.215, abs=1e-3)
+
+
+def test_resize_pane_absolute_no_enclosing_split_on_axis_is_noop(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.layout = _right_split_layout(fake, ratio=0.3)  # only a "right" split exists
+        code, _, _ = run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_1", "-y", "50%"])
+        assert code == 0
+        assert resize_params(fake) == []
+
+
+def test_resize_pane_absolute_delta_below_epsilon_is_noop(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.layout = _right_split_layout(fake, ratio=0.3)
+        run(fake, monkeypatch, capsys, ["resize-pane", "-t", "%term_1", "-x", "30%"])
+        assert resize_params(fake) == []
+
+
 NOOP_INVOCATIONS = [
     ["select-layout", "-t", "wL:1", "main-vertical"],
     ["set-option", "-g", "status", "off"],

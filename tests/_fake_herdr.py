@@ -36,6 +36,7 @@ class FakeHerdrState:
         self.pane_text: dict[str, str] = {}
         self.aliases: dict[str, str] = {}  # e.g. HERDR_PANE_ID "p_5" -> "wLEAD-1"
         self._errors: dict[str, dict] = {}  # method -> error to return
+        self.layout: dict | None = None  # test-scripted `pane.layout` response
 
     # --- test helpers -------------------------------------------------
     def fail(self, method: str, code: str = "boom", message: str = "failure") -> None:
@@ -147,6 +148,24 @@ class FakeHerdrState:
 
     def _m_pane_resize(self, params):
         return {"type": "pane_resize", "resize": {}}
+
+    def _m_pane_layout(self, params):
+        if self.layout is not None:
+            return {"type": "pane_layout", "layout": self.layout}
+        # Default: no splits registered — every pane fills the whole area, so
+        # any absolute-resize lookup finds no enclosing split and no-ops.
+        area = {"x": 0, "y": 0, "width": 200, "height": 50}
+        return {
+            "type": "pane_layout",
+            "layout": {
+                "area": dict(area),
+                "focused_pane_id": params["pane_id"],
+                "panes": [{"pane_id": p["pane_id"], "focused": p["focused"], "rect": dict(area)}
+                          for p in self.panes],
+                "splits": [],
+                "tab_id": self.tab, "workspace_id": self.workspace, "zoomed": False,
+            },
+        }
 
     def _m_pane_close(self, params):
         pid = self.aliases.get(params["pane_id"], params["pane_id"])

@@ -71,10 +71,30 @@ def test_capture_pane_prints_contents(monkeypatch, capsys):
 
 
 def test_display_message_renders_window_target(monkeypatch, capsys):
+    """session_name renders the workspace's real herdr label ("fake" here),
+    not the opaque workspace_id ("wL") — the bug this fix corrects."""
     with FakeHerdr(leader_pane="wL-1") as fake:
         code, out, _ = run(fake, monkeypatch, capsys,
                             ["display-message", "-t", "%term_1", "-p", "#{session_name}:#{window_index}"])
-        assert code == 0 and out.strip() == "wL:1"
+        assert code == 0 and out.strip() == "fake:1"
+
+
+def test_display_message_defaults_to_tmux_pane_env_when_no_dash_t(monkeypatch, capsys):
+    """man tmux: with no -t, display-message operates on the client's current
+    pane — the shim's launcher exports $TMUX_PANE for exactly this."""
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        monkeypatch.setenv("TMUX_PANE", "%term_1")
+        code, out, _ = run(fake, monkeypatch, capsys,
+                            ["display-message", "-p", "#{session_name}:#{window_index}"])
+        assert code == 0 and out.strip() == "fake:1"
+
+
+def test_display_message_no_dash_t_and_no_tmux_pane_renders_empty_context(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        monkeypatch.delenv("TMUX_PANE", raising=False)
+        code, out, _ = run(fake, monkeypatch, capsys,
+                            ["display-message", "-p", "#{session_name}"])
+        assert code == 0 and out.strip() == ""
 
 
 def test_list_panes_one_sigil_id_per_line(monkeypatch, capsys):
@@ -193,6 +213,15 @@ def test_pane_context_maps_pane_id_to_terminal_and_index_to_positional():
     assert ctx["window_index"] == "2"
     assert ctx["session_id"] == "$wL"
     assert ctx["session_name"] == "wL"
+
+
+def test_pane_context_index_from_real_herdr_colon_pane_id_format():
+    # Real herdr positional pane_id is "w<ws>:p<n>" (e.g. "wN:p3"), not the
+    # fake harness's hyphen-separated "wL-<n>" — a real trace caught the old
+    # rsplit("-", 1) leaving "wN:p3" as pane_index verbatim instead of "3".
+    pane = {"pane_id": "wN:p3", "terminal_id": "term_9", "tab_id": "wN:t1", "workspace_id": "wN"}
+    ctx = verbs._pane_context(pane)
+    assert ctx["pane_index"] == "3"
 
 
 def test_split_and_list_emit_terminal_ids_end_to_end(monkeypatch, capsys):

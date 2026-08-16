@@ -63,6 +63,49 @@ def test_send_keys_does_not_inject_into_non_launch(monkeypatch, capsys):
         assert fake.state.pane_text["wL-1"] == "just some text"
 
 
+def test_respawn_pane_delivers_command_with_enter(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        code, _, _ = run(fake, monkeypatch, capsys,
+                          ["respawn-pane", "-t", "%term_2", "cd /x && claude"])
+        assert code == 0
+        assert fake.state.pane_text["wL-2"] == "cd /x && claude\r"
+
+
+def test_respawn_pane_injects_tmux_pane_into_launch(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        run(fake, monkeypatch, capsys,
+            ["respawn-pane", "-t", "%term_2", "cd /x && env A=1 claude --foo"])
+        assert "env TMUX_PANE=%term_2 A=1 claude --foo" in fake.state.pane_text["wL-2"]
+        assert fake.state.pane_text["wL-2"].endswith("\r")
+
+
+def test_respawn_pane_k_and_c_flags_do_not_corrupt_target(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        code, _, _ = run(fake, monkeypatch, capsys,
+                          ["respawn-pane", "-k", "-c", "/tmp", "-t", "%term_2", "cd /x && claude"])
+        assert code == 0
+        assert fake.state.pane_text["wL-2"] == "cd /x && claude\r"
+
+
+def test_respawn_pane_no_command_is_noop(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        code, _, _ = run(fake, monkeypatch, capsys, ["respawn-pane", "-t", "%term_2"])
+        assert code == 0
+        assert "wL-2" not in fake.state.pane_text
+
+
+def test_respawnp_alias_resolves(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        code, _, _ = run(fake, monkeypatch, capsys, ["respawnp", "-t", "%term_2", "claude"])
+        assert code == 0
+        assert fake.state.pane_text["wL-2"] == "claude\r"
+
+
 def test_capture_pane_prints_contents(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         run(fake, monkeypatch, capsys, ["send-keys", "-t", "%term_1", "-l", "--", "abc"])

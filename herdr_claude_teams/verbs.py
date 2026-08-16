@@ -145,6 +145,31 @@ def _send_keys(parsed) -> int:
     return 0
 
 
+def _respawn_pane(parsed) -> int:
+    """Observed live 2026-08-16 against Claude Code 2.1.233: agent-teams now
+    launches the teammate via `respawn-pane -t <newpane> <cmd>` as a single
+    call, not the `send-keys -l` + `send-keys Enter` pair the rest of this
+    module (and the openspec teams-launcher trace) was built against — a
+    behavior change since this shim's original validation against Claude
+    Code 2.1.174. No real respawn/process-kill semantics are implemented
+    (herdr's socket API exposes no "kill the running process, keep the
+    pane" primitive) — this delivers the command as typed input to the
+    pane's shell, exactly like a literal send-keys followed by Enter. That
+    is sufficient for the observed use: Claude only respawns a pane it just
+    created via split-window, which is still sitting at an idle shell
+    prompt, so there is nothing running to kill. `-k`/`-c`/`-e` are parsed
+    (so they don't corrupt the positional command) but not acted on.
+    """
+    target = parsed.value("-t") or ""
+    pane_id = _require_target(target)
+    command = "".join(parsed.positional)
+    if not command:
+        return 0
+    text = _inject_tmux_pane(command, ids.to_tmux_pane(ids.from_tmux_target(target)))
+    call("pane.send_text", {"pane_id": pane_id, "text": text + "\r"})
+    return 0
+
+
 def _capture_pane(parsed) -> int:
     pane_id = _require_target(parsed.value("-t") or "")
     source = "recent" if parsed.value("-S") else "visible"
@@ -293,6 +318,7 @@ _HANDLERS = {
     "new-window": _new_window,
     "new-session": _new_session,
     "has-session": _has_session,
+    "respawn-pane": _respawn_pane,
 }
 
 

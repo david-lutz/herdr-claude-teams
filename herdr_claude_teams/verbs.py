@@ -8,6 +8,7 @@ Spec: tmux-translation.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 
@@ -73,22 +74,62 @@ def _require_target(target: str) -> str:
     return pane_id
 
 
-def _pane_context(pane: dict) -> dict[str, str]:
+def _trailing_index(herdr_id: str) -> str:
+    """Positional index from a herdr id — "wN:p3" -> "3", "wM:t1" -> "1".
+
+    Extracts the trailing digit run rather than assuming a fixed separator:
+    real herdr ids are "w<ws>:p<n>"/"w<ws>:t<n>", not the hyphen-separated
+    "wL-<n>" the older code (and the fake test harness) assumed.
+    """
+    match = re.search(r"(\d+)$", herdr_id)
+    return match.group() if match else herdr_id
+
+
+def _workspace_labels() -> dict[str, str]:
+    """workspace_id -> its real herdr ``label`` (tmux session_name)."""
+    return {w["workspace_id"]: w.get("label", w["workspace_id"])
+            for w in call("workspace.list", {})["workspaces"]}
+
+
+def _tab_labels() -> dict[str, str]:
+    """tab_id -> its real herdr ``label`` (tmux window_name)."""
+    return {t["tab_id"]: t.get("label", "") for t in call("tab.list", {})["tabs"]}
+
+
+def _labels_for(fmt_str: str) -> tuple[dict[str, str], dict[str, str]]:
+    """Fetch workspace/tab label maps only if ``fmt_str`` actually needs them.
+
+    session_name/window_name are the workspace's/tab's real human label
+    (e.g. "agenta"), not the opaque herdr workspace_id/tab_id ("wQ") — a
+    caller like `tmux display-message -p '#S'` expects the former. Resolving
+    either costs an extra RPC round trip (workspace.list/tab.list), so this
+    is skipped entirely for the common case (e.g. `-F '#{pane_id}'`, the real
+    Claude Code split-window sequence) that never references them.
+    """
+    referenced = fmt.fields_referenced(fmt_str)
+    workspace_labels = _workspace_labels() if "session_name" in referenced else {}
+    tab_labels = _tab_labels() if "window_name" in referenced else {}
+    return workspace_labels, tab_labels
+
+
+def _pane_context(
+    pane: dict,
+    *,
+    workspace_labels: dict[str, str] | None = None,
+    tab_labels: dict[str, str] | None = None,
+) -> dict[str, str]:
     pane_id = pane["pane_id"]
     tab_id = pane.get("tab_id", "")
     ws = pane.get("workspace_id", "")
-    # Real herdr's positional pane_id is "w<ws>:p<n>" (e.g. "wN:p3"), not a
-    # hyphen-separated "wL-<n>" — extract the trailing digit run instead of
-    # assuming a separator (same live-test-caught class of bug as
-    # select-layout's stack-ordering sort key).
-    index_match = re.search(r"(\d+)$", pane_id)
+    workspace_labels = workspace_labels or {}
+    tab_labels = tab_labels or {}
     return {
         "pane_id": ids.to_tmux_pane(pane["terminal_id"]),
-        "pane_index": index_match.group() if index_match else pane_id,
+        "pane_index": _trailing_index(pane_id),
         "window_id": ids.to_tmux_window(tab_id),
-        "window_index": tab_id.rsplit(":", 1)[-1] if ":" in tab_id else "0",
-        "window_name": ws,
-        "session_name": ws,
+        "window_index": _trailing_index(tab_id) if tab_id else "0",
+        "window_name": tab_labels.get(tab_id, ws),
+        "session_name": workspace_labels.get(ws, ws),
         "session_id": ids.to_tmux_session(ws),
     }
 
@@ -137,7 +178,9 @@ def _split_window(parsed) -> int:
     pane = result["pane"]
     if parsed.has("-P"):
         fmt_str = parsed.value("-F") or "#{pane_id}"
-        _print(fmt.render(fmt_str, _pane_context(pane)))
+        workspace_labels, tab_labels = _labels_for(fmt_str)
+        ctx = _pane_context(pane, workspace_labels=workspace_labels, tab_labels=tab_labels)
+        _print(fmt.render(fmt_str, ctx))
     return 0
 
 
@@ -196,8 +239,15 @@ def _display_message(parsed) -> int:
     if not parsed.has("-p"):
         return 0
     fmt_str = parsed.value("-F") or (parsed.positional[-1] if parsed.positional else "")
-    target = parsed.value("-t")
-    context = _pane_context(_resolve_pane(target)) if target else {}
+    # man tmux: with no -t, display-message operates on the client's current
+    # pane/session — $TMUX_PANE (exported by launcher.py's build_env for
+    # exactly this) is that current pane, not an empty context.
+    target = parsed.value("-t") or os.environ.get("TMUX_PANE")
+    if target:
+        workspace_labels, tab_labels = _labels_for(fmt_str)
+        context = _pane_context(_resolve_pane(target), workspace_labels=workspace_labels, tab_labels=tab_labels)
+    else:
+        context = {}
     _print(fmt.render(fmt_str, context))
     return 0
 
@@ -206,10 +256,12 @@ def _list_panes(parsed) -> int:
     fmt_str = parsed.value("-F") or "#{pane_id}"
     target = ids.from_tmux_target(parsed.value("-t") or "")
     panes = call("pane.list", {})["panes"]
+    workspace_labels, tab_labels = _labels_for(fmt_str)
     for pane in panes:
         if target and pane.get("tab_id") != target and pane.get("workspace_id") != target:
             continue
-        _print(fmt.render(fmt_str, _pane_context(pane)))
+        ctx = _pane_context(pane, workspace_labels=workspace_labels, tab_labels=tab_labels)
+        _print(fmt.render(fmt_str, ctx))
     return 0
 
 
@@ -218,11 +270,14 @@ def _list_windows(parsed) -> int:
     target = ids.from_tmux_target(parsed.value("-t") or "")
     ws = target.split(":", 1)[0].split("-", 1)[0] if target else None
     tabs = call("tab.list", {"workspace_id": ws} if ws else {})["tabs"]
+    referenced = fmt.fields_referenced(fmt_str)
+    workspace_labels = _workspace_labels() if "session_name" in referenced else {}
     for tab in tabs:
         ctx = {
             "window_id": ids.to_tmux_window(tab["tab_id"]),
-            "window_index": tab["tab_id"].rsplit(":", 1)[-1],
-            "session_name": tab.get("workspace_id", ""),
+            "window_index": _trailing_index(tab["tab_id"]),
+            "window_name": tab.get("label", ""),
+            "session_name": workspace_labels.get(tab.get("workspace_id", ""), tab.get("workspace_id", "")),
         }
         _print(fmt.render(fmt_str, ctx))
     return 0

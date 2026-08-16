@@ -97,7 +97,11 @@ def _ratio(parsed) -> float | None:
         v = float(raw)
     except ValueError:
         return None
-    return v / 100.0 if v > 1 else v
+    v = v / 100.0 if v > 1 else v
+    # tmux's -l/-p size the *new* pane (man tmux, new-pane section); herdr's
+    # pane.split ratio sizes the *source* (target) pane instead — invert so
+    # e.g. `-h -l 70%` still gives the new pane 70%, not the source pane.
+    return round(1.0 - v, 4)
 
 
 def _print(text: str, *, newline: bool = True) -> None:

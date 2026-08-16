@@ -8,6 +8,7 @@ Spec: tmux-translation.
 
 from __future__ import annotations
 
+import re
 import sys
 
 from . import format as fmt
@@ -77,9 +78,14 @@ def _pane_context(pane: dict) -> dict[str, str]:
     pane_id = pane["pane_id"]
     tab_id = pane.get("tab_id", "")
     ws = pane.get("workspace_id", "")
+    # Real herdr's positional pane_id is "w<ws>:p<n>" (e.g. "wN:p3"), not a
+    # hyphen-separated "wL-<n>" — extract the trailing digit run instead of
+    # assuming a separator (same live-test-caught class of bug as
+    # select-layout's stack-ordering sort key).
+    index_match = re.search(r"(\d+)$", pane_id)
     return {
         "pane_id": ids.to_tmux_pane(pane["terminal_id"]),
-        "pane_index": pane_id.rsplit("-", 1)[-1],
+        "pane_index": index_match.group() if index_match else pane_id,
         "window_id": ids.to_tmux_window(tab_id),
         "window_index": tab_id.rsplit(":", 1)[-1] if ":" in tab_id else "0",
         "window_name": ws,

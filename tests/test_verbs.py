@@ -437,6 +437,15 @@ def test_pane_context_maps_pane_id_to_terminal_and_index_to_positional():
     assert ctx["session_name"] == "wL"
 
 
+def test_pane_context_index_from_real_herdr_colon_pane_id_format():
+    # Real herdr positional pane_id is "w<ws>:p<n>" (e.g. "wN:p3"), not the
+    # fake harness's hyphen-separated "wL-<n>" — a real trace caught the old
+    # rsplit("-", 1) leaving "wN:p3" as pane_index verbatim instead of "3".
+    pane = {"pane_id": "wN:p3", "terminal_id": "term_9", "tab_id": "wN:t1", "workspace_id": "wN"}
+    ctx = verbs._pane_context(pane)
+    assert ctx["pane_index"] == "3"
+
+
 def test_split_and_list_emit_terminal_ids_end_to_end(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         _, out, _ = run(fake, monkeypatch, capsys,

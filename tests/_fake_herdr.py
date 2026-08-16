@@ -167,6 +167,10 @@ class FakeHerdrState:
             },
         }
 
+    def _m_pane_move(self, params):
+        self._require_pane(params["pane_id"])
+        return {"type": "pane_move", "move_result": {"changed": True}}
+
     def _m_pane_close(self, params):
         pid = self.aliases.get(params["pane_id"], params["pane_id"])
         tab_id = self._require_pane(pid)["tab_id"]

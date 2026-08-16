@@ -28,12 +28,14 @@ ALIASES: dict[str, str] = {
     "neww": "new-window",
     "new": "new-session",
     "has": "has-session",
+    "respawnp": "respawn-pane",
 }
 
 # canonical verb -> flags that consume a following value.
 _VALUE_FLAGS: dict[str, set[str]] = {
     "split-window": {"-t", "-l", "-p", "-c", "-F", "-e", "-x", "-y"},
     "send-keys": {"-t", "-N"},
+    "respawn-pane": {"-t", "-c", "-e"},
     "capture-pane": {"-t", "-S", "-E", "-b"},
     "display-message": {"-t", "-F", "-c"},
     "list-panes": {"-t", "-F", "-f"},
@@ -66,6 +68,7 @@ _BOOL_FLAGS: dict[str, set[str]] = {
     "new-window": {"-a", "-d", "-k", "-P", "-b", "-S"},
     "new-session": {"-d", "-A", "-D", "-P", "-E", "-X"},
     "has-session": set(),
+    "respawn-pane": {"-k"},
 }
 
 

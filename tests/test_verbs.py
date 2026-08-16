@@ -477,3 +477,56 @@ def test_split_and_list_emit_terminal_ids_end_to_end(monkeypatch, capsys):
 
         _, out, _ = run(fake, monkeypatch, capsys, ["list-panes", "-F", "#{pane_id}"])
         assert set(out.splitlines()) == {"%" + p["terminal_id"] for p in fake.state.panes}
+
+
+# --- §9 session-lifecycle verbs (has-session/kill-session/list-sessions) ---
+#
+# External callers (~/Claude/bin/agent-start.sh, stop, daily-maintenance.sh,
+# tile) always pass the real session *name* (herdr's `label`, e.g. "agenta"),
+# never the opaque `workspace_id` ("wQ") — a real herdr trace confirmed
+# `has-session -t agenta` always returned "not found" even when the workspace
+# genuinely existed, because the old code matched the target against
+# `workspace_id` instead of `label`.
+
+def test_has_session_matches_by_real_label_not_opaque_id(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.add_workspace("wOTHER", "agenta")
+        code, _, _ = run(fake, monkeypatch, capsys, ["has-session", "-t", "agenta"])
+        assert code == 0  # found by label
+        code, _, _ = run(fake, monkeypatch, capsys, ["has-session", "-t", "wOTHER"])
+        assert code == 0  # also found by opaque id, for callers that already have it
+        code, _, _ = run(fake, monkeypatch, capsys, ["has-session", "-t", "nonexistent"])
+        assert code == 1
+
+
+def test_has_session_current_workspace_by_own_label(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, _, _ = run(fake, monkeypatch, capsys, ["has-session", "-t", "fake"])
+        assert code == 0  # FakeHerdrState's own workspace label is "fake"
+
+
+def test_kill_session_closes_by_label(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.add_workspace("wOTHER", "agenta")
+        code, _, _ = run(fake, monkeypatch, capsys, ["kill-session", "-t", "agenta"])
+        assert code == 0
+        assert ("workspace.close", {"workspace_id": "wOTHER"}) in fake.state.requests
+        # gone from a subsequent has-session check
+        code, _, _ = run(fake, monkeypatch, capsys, ["has-session", "-t", "agenta"])
+        assert code == 1
+
+
+def test_kill_session_on_vanished_session_is_benign_success(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, _, err = run(fake, monkeypatch, capsys, ["kill-session", "-t", "nonexistent"])
+        assert code == 0 and err == ""
+        assert "workspace.close" not in fake.state.methods()
+
+
+def test_list_sessions_one_real_label_per_line(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.add_workspace("wA", "agenta")
+        fake.state.add_workspace("wB", "agentb")
+        code, out, _ = run(fake, monkeypatch, capsys, ["list-sessions", "-F", "#{session_name}"])
+        assert code == 0
+        assert set(out.splitlines()) == {"fake", "agenta", "agentb"}

@@ -37,6 +37,7 @@ class FakeHerdrState:
         self.aliases: dict[str, str] = {}  # e.g. HERDR_PANE_ID "p_5" -> "wLEAD-1"
         self._errors: dict[str, dict] = {}  # method -> error to return
         self.layout: dict | None = None  # test-scripted `pane.layout` response
+        self.extra_workspaces: list[dict] = []  # test-added sibling sessions
 
     # --- test helpers -------------------------------------------------
     def fail(self, method: str, code: str = "boom", message: str = "failure") -> None:
@@ -191,8 +192,18 @@ class FakeHerdrState:
     def _m_workspace_list(self, params):
         return {
             "type": "workspace_list",
-            "workspaces": [{"workspace_id": self.workspace, "label": "fake", "focused": True}],
+            "workspaces": [{"workspace_id": self.workspace, "label": "fake", "focused": True},
+                            *self.extra_workspaces],
         }
+
+    def add_workspace(self, workspace_id: str, label: str) -> None:
+        """Test helper: register a sibling session for has-session/kill-session/list-sessions."""
+        self.extra_workspaces.append({"workspace_id": workspace_id, "label": label, "focused": False})
+
+    def _m_workspace_close(self, params):
+        self.extra_workspaces = [w for w in self.extra_workspaces
+                                  if w["workspace_id"] != params["workspace_id"]]
+        return {"type": "ok"}
 
 
 class _RpcError(Exception):

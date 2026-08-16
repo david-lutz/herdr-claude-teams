@@ -474,12 +474,44 @@ def _new_session(parsed) -> int:
     return 0
 
 
+def _find_workspace(target: str, workspaces: list[dict]) -> dict | None:
+    """Resolve a tmux session target to its workspace — by real herdr ``label``
+    (what every external caller passes, e.g. "agenta") or, for callers that
+    already have the opaque id, by ``workspace_id`` directly."""
+    return next(
+        (w for w in workspaces
+         if w.get("label", w["workspace_id"]) == target or w["workspace_id"] == target),
+        None,
+    )
+
+
 def _has_session(parsed) -> int:
     target = ids.from_tmux_target(parsed.value("-t") or "")
-    ws = target.split(":", 1)[0].split("-", 1)[0] if target else None
+    if not target:
+        return 0
     workspaces = call("workspace.list", {})["workspaces"]
-    if ws and not any(w["workspace_id"] == ws for w in workspaces):
-        return 1
+    return 0 if _find_workspace(target, workspaces) else 1
+
+
+def _kill_session(parsed) -> int:
+    target = ids.from_tmux_target(parsed.value("-t") or "")
+    if not target:
+        return 0
+    match = _find_workspace(target, call("workspace.list", {})["workspaces"])
+    if match is None:
+        return 0  # idempotent teardown, same D3 convention as kill-pane
+    call("workspace.close", {"workspace_id": match["workspace_id"]})
+    return 0
+
+
+def _list_sessions(parsed) -> int:
+    fmt_str = parsed.value("-F") or "#{session_name}"
+    for w in call("workspace.list", {})["workspaces"]:
+        ctx = {
+            "session_name": w.get("label", w["workspace_id"]),
+            "session_id": ids.to_tmux_session(w["workspace_id"]),
+        }
+        _print(fmt.render(fmt_str, ctx))
     return 0
 
 
@@ -500,6 +532,8 @@ _HANDLERS = {
     "new-window": _new_window,
     "new-session": _new_session,
     "has-session": _has_session,
+    "kill-session": _kill_session,
+    "list-sessions": _list_sessions,
     "respawn-pane": _respawn_pane,
 }
 

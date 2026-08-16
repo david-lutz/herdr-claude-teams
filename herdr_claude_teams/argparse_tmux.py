@@ -50,6 +50,8 @@ _VALUE_FLAGS: dict[str, set[str]] = {
     "new-window": {"-t", "-n", "-c", "-F", "-e"},
     "new-session": {"-s", "-n", "-c", "-F", "-x", "-y", "-e", "-t"},
     "has-session": {"-t"},
+    "kill-session": {"-t"},
+    "list-sessions": {"-F"},
 }
 
 # canonical verb -> boolean flags (present/absent, no value).

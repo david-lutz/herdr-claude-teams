@@ -18,7 +18,6 @@ from .socket_client import HerdrError, call
 # Verbs accepted as no-ops (exit 0, no state-changing socket call).
 NOOP_VERBS: frozenset[str] = frozenset(
     {
-        "select-layout",
         "set-option",
         "set",
         "set-window-option",
@@ -224,6 +223,63 @@ def _kill_window(parsed) -> int:
     return 0
 
 
+def _select_layout(parsed) -> int:
+    """Rebuild a tab's non-main panes into a real tmux main-vertical column.
+
+    Only ``main-vertical`` is implemented (the one shape Claude Code's Agent
+    Teams is observed to request); anything else stays a no-op, same as
+    before this handler existed.
+    """
+    if len(parsed.positional) != 1 or parsed.positional[0] != "main-vertical":
+        return 0
+    target = parsed.value("-t")
+    if not target:
+        return 0
+    tab_id = ids.from_tmux_target(target)
+    panes = sorted(
+        (p for p in call("pane.list", {})["panes"] if p.get("tab_id") == tab_id),
+        key=lambda p: int(p["pane_id"].rsplit("-", 1)[-1]),
+    )
+    if len(panes) < 3:
+        return 0  # leader + 0 or 1 teammate is already a valid main-vertical shape
+    main, stack = panes[0], panes[1:]
+    layout = call("pane.layout", {"pane_id": main["pane_id"]})["layout"]
+    area = layout["area"]
+    root_split = next(s for s in layout["splits"] if s["rect"] == area)
+    main_ratio = root_split["ratio"]  # preserve the leader's current width
+    ws = layout["workspace_id"]
+
+    for p in stack:
+        call("pane.move", {
+            "pane_id": p["pane_id"],
+            "destination": {"type": "new_tab", "workspace_id": ws},
+            "focus": False,
+        })
+
+    call("pane.move", {
+        "pane_id": stack[0]["pane_id"],
+        "destination": {
+            "type": "tab", "tab_id": tab_id, "split": "right",
+            "target_pane_id": main["pane_id"], "ratio": main_ratio,
+        },
+        "focus": False,
+    })
+    tail = stack[0]["pane_id"]
+
+    n = len(stack)
+    for i in range(1, n):
+        call("pane.move", {
+            "pane_id": stack[i]["pane_id"],
+            "destination": {
+                "type": "tab", "tab_id": tab_id, "split": "down",
+                "target_pane_id": tail, "ratio": 1.0 / (n - i + 1),
+            },
+            "focus": False,
+        })
+        tail = stack[i]["pane_id"]
+    return 0
+
+
 def _resize_pane(parsed) -> int:
     for flag, direction in (("-L", "left"), ("-R", "right"), ("-U", "up"), ("-D", "down")):
         if parsed.has(flag):
@@ -286,6 +342,7 @@ _HANDLERS = {
     "list-windows": _list_windows,
     "select-pane": _select_pane,
     "select-window": _select_window,
+    "select-layout": _select_layout,
     "kill-pane": _kill_pane,
     "kill-window": _kill_window,
     "resize-pane": _resize_pane,

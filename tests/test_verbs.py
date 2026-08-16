@@ -26,8 +26,17 @@ def test_split_window_horizontal_prints_new_pane_and_keeps_leader(monkeypatch, c
         assert code == 0
         assert out.strip() == "%term_2"  # stable terminal id, not positional %wL-2
         p = split_params(fake)[0]
-        assert p["direction"] == "right" and p["target_pane_id"] == "wL-1" and p["ratio"] == 0.7
+        # tmux -l 70% sizes the NEW pane at 70%; herdr's pane.split ratio
+        # sizes the SOURCE pane, so the translated ratio is inverted (0.3).
+        assert p["direction"] == "right" and p["target_pane_id"] == "wL-1" and p["ratio"] == 0.3
         assert fake.state.pane("wL-1")["focused"] is True
+
+
+def test_split_window_ratio_inversion_is_symmetric(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys,
+            ["split-window", "-t", "%term_1", "-h", "-p", "30", "-P", "-F", "#{pane_id}"])
+        assert split_params(fake)[0]["ratio"] == 0.7
 
 
 def test_split_window_vertical_maps_to_down(monkeypatch, capsys):

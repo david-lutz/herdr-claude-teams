@@ -111,6 +111,13 @@ def parse(verb: str, args: list[str]) -> Parsed:
     while i < n:
         arg = args[i]
         if end_of_flags or arg == "-" or not arg.startswith("-"):
+            # Once the first non-flag positional appears, tmux stops parsing
+            # flags entirely (non-permuting getopt behavior) — everything
+            # after is the shell-command and ITS OWN args verbatim, e.g.
+            # `split-window -h -t X jcode -C dir` must not have jcode's own
+            # -C swallowed as an unrecognized tmux boolean flag (it was,
+            # before this fix — silently dropped, corrupting the command).
+            end_of_flags = True
             parsed.positional.append(arg)
             i += 1
             continue

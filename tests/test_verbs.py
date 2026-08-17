@@ -45,6 +45,43 @@ def test_split_window_vertical_maps_to_down(monkeypatch, capsys):
         assert split_params(fake)[0]["direction"] == "down"
 
 
+def test_split_window_passes_cwd_through(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys,
+            ["split-window", "-t", "%term_1", "-h", "-c", "/tmp/jcodetest"])
+        assert split_params(fake)[0]["cwd"] == "/tmp/jcodetest"
+
+
+def test_split_window_with_trailing_command_spawns_it_and_follows_focus(monkeypatch, capsys):
+    # jcode's swarm hook shape: `split-window -h -t <p> -c <cwd> <bin> <args>`
+    # — a command directly on split-window, no separate respawn-pane step.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, _, _ = run(fake, monkeypatch, capsys,
+                          ["split-window", "-t", "%term_1", "-h", "-c", "/tmp/x", "jcode", "-C", "/tmp/x"])
+        assert code == 0
+        assert fake.state.pane_text["wL-2"] == "jcode -C /tmp/x\r"
+        # real tmux default (no -d): focus follows the new pane when a
+        # command was launched into it — distinct from the no-command
+        # Claude Code shape, which keeps the leader focused (tests above).
+        assert fake.state.pane("wL-2")["focused"] is True
+        assert fake.state.pane("wL-1")["focused"] is False
+
+
+def test_split_window_with_command_and_dash_d_keeps_leader_focused(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys,
+            ["split-window", "-d", "-t", "%term_1", "-h", "jcode"])
+        assert fake.state.pane("wL-1")["focused"] is True
+
+
+def test_split_window_no_command_keeps_old_focus_behavior(monkeypatch, capsys):
+    # No trailing command (Claude Code's own shape) -> unchanged from before
+    # this file's jcode-support changes: leader stays focused regardless.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])
+        assert fake.state.pane("wL-1")["focused"] is True
+
+
 def test_send_keys_literal_sends_verbatim_no_enter(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         code, _, _ = run(fake, monkeypatch, capsys,
@@ -155,6 +192,56 @@ def test_list_panes_one_sigil_id_per_line(monkeypatch, capsys):
         code, out, _ = run(fake, monkeypatch, capsys, ["list-panes", "-t", "wL:1", "-F", "#{pane_id}"])
         assert code == 0
         assert out.splitlines() == ["%term_1", "%term_2"]  # stable terminal ids
+
+
+def test_select_pane_title_with_explicit_target_renames(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-pane", "-t", "%term_1", "-T", "hello"])
+        assert code == 0
+        assert fake.state.pane("wL-1")["label"] == "hello"
+
+
+def test_select_pane_title_no_target_renames_focused_pane(monkeypatch, capsys):
+    # jcode's swarm hook shape: bare `select-pane -T <title>` right after a
+    # split-window that launched a command — no -t at all, relies on real
+    # tmux's "current pane" meaning the pane just created.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "jcode"])
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-pane", "-T", "swarm-agent-1"])
+        assert code == 0
+        assert fake.state.pane("wL-2")["label"] == "swarm-agent-1"
+        assert fake.state.pane("wL-1").get("label") is None  # leader untouched
+
+
+def test_select_pane_title_no_target_and_nothing_focused_is_noop(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.pane("wL-1")["focused"] = False  # nothing focused at all
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-pane", "-T", "orphan"])
+        assert code == 0
+        assert fake.state.pane("wL-1").get("label") is None
+
+
+def test_select_pane_dash_p_still_noop(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-pane", "-t", "%term_1", "-P", "bg=red"])
+        assert code == 0
+        assert fake.state.pane("wL-1").get("label") is None
+
+
+def test_list_panes_pane_title_field_reflects_rename(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["select-pane", "-t", "%term_1", "-T", "coordinator"])
+        code, out, _ = run(fake, monkeypatch, capsys,
+                            ["list-panes", "-a", "-F", "#{pane_id} #{pane_title}"])
+        assert code == 0
+        assert out.strip() == "%term_1 coordinator"
+
+
+def test_list_panes_pane_title_empty_when_unset(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, out, _ = run(fake, monkeypatch, capsys, ["list-panes", "-F", "#{pane_title}"])
+        assert code == 0
+        assert out.strip() == ""
 
 
 def test_kill_pane_closes(monkeypatch, capsys):

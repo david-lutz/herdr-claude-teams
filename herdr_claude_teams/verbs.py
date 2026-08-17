@@ -126,6 +126,7 @@ def _pane_context(
     return {
         "pane_id": ids.to_tmux_pane(pane["terminal_id"]),
         "pane_index": _trailing_index(pane_id),
+        "pane_title": pane.get("label") or "",
         "window_id": ids.to_tmux_window(tab_id),
         "window_index": _trailing_index(tab_id) if tab_id else "0",
         "window_name": tab_labels.get(tab_id, ws),
@@ -167,15 +168,42 @@ def _inject_tmux_pane(text: str, pane_sigil: str) -> str:
 
 def _split_window(parsed) -> int:
     direction = "right" if parsed.has("-h") else "down"
-    params: dict = {"direction": direction, "focus": False}  # keep leader focused
+    # tmux's trailing positional is a shell-command to run directly in the
+    # new pane (e.g. jcode's `split-window -h -t <p> -c <cwd> <jcode-binary>
+    # <args>`) — a call shape Claude Code's Agent Teams never uses (it splits
+    # first, then launches via a separate respawn-pane/send-keys call).
+    # Space-joined, not "".join like respawn-pane/send-keys below: those are
+    # always called with the whole command pre-joined as ONE argv element by
+    # their only observed caller; this is the first path that legitimately
+    # receives a real multi-token argv (jcode's own "$@" expansion).
+    command = " ".join(parsed.positional)
+    # focus: Claude Code's Agent Teams never passes a trailing command and
+    # relies on the coordinator staying focused (tested behavior below,
+    # unchanged — it tracks teammate pane IDs itself, not tmux "current
+    # pane" state, so this is purely cosmetic for that caller). Only when a
+    # trailing command IS present (the jcode shape) does this follow real
+    # tmux's default-focus-follows-split semantics (-d suppresses it) — the
+    # jcode swarm hook relies on that: it calls bare `select-pane -T <title>`
+    # with no -t right after split-window, expecting real tmux's "current
+    # pane" to mean the pane just created.
+    focus = (not parsed.has("-d")) if command else False
+    params: dict = {"direction": direction, "focus": focus}
     target = parsed.value("-t")
     if target:
         params["target_pane_id"] = _require_target(target)
     ratio = _ratio(parsed)
     if ratio is not None:
         params["ratio"] = ratio
+    cwd = parsed.value("-c")
+    if cwd:
+        params["cwd"] = cwd
     result = call("pane.split", params)
     pane = result["pane"]
+    # herdr's pane.split has no equivalent "launch this" param, so deliver
+    # the command as typed input followed by Enter — same mechanism
+    # _respawn_pane already uses for "run this in an existing pane".
+    if command:
+        call("pane.send_text", {"pane_id": pane["pane_id"], "text": command + "\r"})
     if parsed.has("-P"):
         fmt_str = parsed.value("-F") or "#{pane_id}"
         workspace_labels, tab_labels = _labels_for(fmt_str)
@@ -284,7 +312,26 @@ def _list_windows(parsed) -> int:
 
 
 def _select_pane(parsed) -> int:
-    if parsed.value("-P") or parsed.value("-T"):  # cosmetic style/title -> no-op
+    if parsed.value("-P"):  # cosmetic style -> no-op
+        return 0
+    title = parsed.value("-T")
+    if title is not None:
+        target = parsed.value("-t")
+        if target:
+            pane_id = _require_target(target)
+        else:
+            # jcode's swarm spawn hook calls `select-pane -T <title>` with no
+            # -t right after split-window, expecting real tmux's "current
+            # pane" default to mean the pane just created. herdr has no
+            # client-side "current pane" concept to mirror that, but
+            # pane.split above sets focus on the new pane (unless -d), so the
+            # currently-focused pane IS the one just created — use that.
+            focused = next(
+                (p for p in call("pane.list", {})["panes"] if p.get("focused")), None
+            )
+            pane_id = focused["pane_id"] if focused else None
+        if pane_id:
+            call("pane.rename", {"pane_id": pane_id, "label": title})
         return 0
     target = parsed.value("-t")
     if target:

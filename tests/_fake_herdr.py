@@ -131,6 +131,11 @@ class FakeHerdrState:
         self.pane_text[params["pane_id"]] += params.get("text", "")
         return {"type": "ok"}
 
+    def _m_pane_rename(self, params):
+        pane = self._require_pane(params["pane_id"])
+        pane["label"] = params.get("label")
+        return {"type": "pane_info", "pane": dict(pane)}
+
     def _m_pane_send_keys(self, params):
         self._require_pane(params["pane_id"])
         return {"type": "ok"}

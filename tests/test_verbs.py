@@ -133,7 +133,42 @@ def test_respawn_pane_k_and_c_flags_do_not_corrupt_target(monkeypatch, capsys):
         code, _, _ = run(fake, monkeypatch, capsys,
                           ["respawn-pane", "-k", "-c", "/tmp", "-t", "%term_2", "cd /x && claude"])
         assert code == 0
-        assert fake.state.pane_text["wL-2"] == "cd /x && claude\r"
+        # -k now sends a Ctrl-C interrupt before the command (see below) —
+        # -c is still parsed-but-ignored and must not leak into pane_text.
+        assert fake.state.pane_text["wL-2"] == "\x03cd /x && claude\r"
+
+
+def test_respawn_pane_dash_k_sends_ctrl_c_before_command_as_separate_call(monkeypatch, capsys):
+    # Observed live 2026-08-18 against Claude Code 2.1.234: agent-teams'
+    # split-window now leaves a real `cat` placeholder process running (not
+    # an idle shell), so respawn-pane -k must actually interrupt it before
+    # the new command, or the command lands in cat's stdin and just gets
+    # echoed back instead of executing. Emulated via a Ctrl-C keystroke
+    # (herdr's socket API has no native "kill current process" primitive) —
+    # sent as its OWN pane.send_text call, not concatenated into one string,
+    # so a real terminal actually processes the interrupt before the text.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        fake.state.requests.clear()
+        code, _, _ = run(fake, monkeypatch, capsys,
+                          ["respawn-pane", "-k", "-t", "%term_2", "cd /x && claude"])
+        assert code == 0
+        sends = [p for (m, p) in fake.state.requests if m == "pane.send_text"]
+        assert len(sends) == 2
+        assert sends[0] == {"pane_id": "wL-2", "text": "\x03"}
+        assert sends[1] == {"pane_id": "wL-2", "text": "cd /x && claude\r"}
+
+
+def test_respawn_pane_without_dash_k_sends_no_interrupt(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        fake.state.requests.clear()
+        code, _, _ = run(fake, monkeypatch, capsys,
+                          ["respawn-pane", "-t", "%term_2", "cd /x && claude"])
+        assert code == 0
+        sends = [p for (m, p) in fake.state.requests if m == "pane.send_text"]
+        assert len(sends) == 1
+        assert sends[0] == {"pane_id": "wL-2", "text": "cd /x && claude\r"}
 
 
 def test_respawn_pane_no_command_is_noop(monkeypatch, capsys):

@@ -231,20 +231,40 @@ def _respawn_pane(parsed) -> int:
     call, not the `send-keys -l` + `send-keys Enter` pair the rest of this
     module (and the openspec teams-launcher trace) was built against — a
     behavior change since this shim's original validation against Claude
-    Code 2.1.174. No real respawn/process-kill semantics are implemented
-    (herdr's socket API exposes no "kill the running process, keep the
-    pane" primitive) — this delivers the command as typed input to the
-    pane's shell, exactly like a literal send-keys followed by Enter. That
-    is sufficient for the observed use: Claude only respawns a pane it just
-    created via split-window, which is still sitting at an idle shell
-    prompt, so there is nothing running to kill. `-k`/`-c`/`-e` are parsed
-    (so they don't corrupt the positional command) but not acted on.
+    Code 2.1.174.
+
+    UPDATE (observed live 2026-08-18 against Claude Code 2.1.234): agent-teams'
+    preceding `split-window` call now carries a trailing `-- cat` placeholder
+    command instead of leaving the new pane at an idle shell prompt (real
+    tmux idiom: hold the pane open with a blocking no-op process until the
+    real command is ready). `_split_window` types that placeholder command in
+    as keystrokes, so by the time `respawn-pane -k` arrives, `cat` is a real
+    foreground process actively reading the pane's stdin — the "nothing
+    running to kill" assumption this handler originally shipped with no
+    longer holds. Delivering the new command as typed input straight to that
+    pane, as before, lands the text in `cat`'s stdin instead of a shell
+    prompt: `cat` just echoes it back verbatim, and the real command never
+    runs (confirmed live: pane showed the literal launch command as text, no
+    TUI, no process in `ps aux`).
+
+    herdr's socket API still exposes no "kill the running process, keep the
+    pane" primitive, so `-k` is emulated with the closest available
+    primitive: a Ctrl-C keystroke (same `C-c` -> `\\x03` translation
+    `_send_keys` already uses), sent as its own `pane.send_text` call before
+    the command. This is a safe no-op when the pane genuinely is idle (Ctrl-C
+    at a bare prompt just redraws it) and correctly interrupts a blocking
+    placeholder like `cat` otherwise — covering both the pre- and
+    post-2.1.234 call shapes without needing to distinguish them. `-c`/`-e`
+    are still parsed (so they don't corrupt the positional command) but not
+    acted on — no observed caller sets them.
     """
     target = parsed.value("-t") or ""
     pane_id = _require_target(target)
     command = "".join(parsed.positional)
     if not command:
         return 0
+    if parsed.has("-k"):
+        call("pane.send_text", {"pane_id": pane_id, "text": keys.translate_token("C-c")})
     text = _inject_tmux_pane(command, ids.to_tmux_pane(ids.from_tmux_target(target)))
     call("pane.send_text", {"pane_id": pane_id, "text": text + "\r"})
     return 0

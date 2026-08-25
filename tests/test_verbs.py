@@ -82,6 +82,29 @@ def test_split_window_no_command_keeps_old_focus_behavior(monkeypatch, capsys):
         assert fake.state.pane("wL-1")["focused"] is True
 
 
+def test_split_window_claude_code_placeholder_command_actually_runs(monkeypatch, capsys):
+    # Real Claude Code Agent Teams call shape (observed live, 2.1.234+):
+    # `split-window -d -t <pane> -h -l 70% -P -F '#{pane_id}' -- cat`. This
+    # combines flags no other test exercises together: -d (suppress focus
+    # follow) + -P/-F (print the new terminal id) + a trailing placeholder
+    # command. Regression guard for a real gap where _split_window ignored
+    # the trailing command entirely and gave a bare idle shell instead of
+    # running `cat` — harmless in practice only because respawn-pane -k
+    # (PR #9) unconditionally overwrites it moments later, but a genuine
+    # translation gap per `man tmux` (`split-window -- <cmd>` must run
+    # <cmd> in the new pane).
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, out, _ = run(fake, monkeypatch, capsys,
+                            ["split-window", "-d", "-t", "%term_1", "-h", "-l", "70%",
+                             "-P", "-F", "#{pane_id}", "--", "cat"])
+        assert code == 0
+        assert out.strip() == "%term_2"
+        assert fake.state.pane_text["wL-2"] == "cat\r"
+        # -d means focus-follow is suppressed even though a command ran.
+        assert fake.state.pane("wL-1")["focused"] is True
+        assert fake.state.pane("wL-2")["focused"] is False
+
+
 def test_send_keys_literal_sends_verbatim_no_enter(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         code, _, _ = run(fake, monkeypatch, capsys,

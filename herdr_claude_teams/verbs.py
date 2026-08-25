@@ -85,6 +85,41 @@ def _trailing_index(herdr_id: str) -> str:
     return match.group() if match else herdr_id
 
 
+def _positional_ordinal(herdr_id: str) -> int:
+    """Creation-order ordinal from a herdr pane id, for sorting by spawn order.
+
+    herdr's real per-tab pane counter is NOT purely decimal: once a tab has
+    hosted more than 9 panes over its lifetime (normal for a long-lived,
+    high-churn session — teammates spawned and closed repeatedly), the
+    positional suffix continues past "9" as uppercase base-36 digits
+    ("wN:pA", "wN:pB", ... "wN:pZ", then presumably two-char continuations),
+    not "wN:p10". Confirmed empirically (not assumed): 12 real `pane.split`
+    calls against a disposable workspace produced p1..p9 then pA, pB, pC, pD
+    in sequence.
+
+    `_select_layout`'s previous sort key used a decimal-only regex
+    (`re.search(r"(\\d+)$", ...)`) and called `.group()` unconditionally —
+    for any pane id whose suffix has no decimal digit at all ("wN:pA"), the
+    regex match is `None` and `.group()` raises `AttributeError`, silently
+    killing the shim process mid-handler before it reaches any `pane.move`
+    call. Live-caught 2026-08-25 in a real long-lived production workspace
+    (agenta's, pane ids already past p9): `select-layout main-vertical` was
+    called on every teammate spawn per the trace log, but never completed —
+    no `pane.move` RPCs, no logged `exit` event for the verb at all — so
+    teammates kept accumulating as a flat horizontal row instead of being
+    reshaped into a stacked column. A repro workspace fresh enough to never
+    exceed 9 panes (the earlier "cannot reproduce" investigation) can never
+    hit this — it's a real bug, not a repro-methodology gap.
+    """
+    suffix = re.search(r"([0-9A-Za-z]+)$", herdr_id)
+    if not suffix:
+        return 0
+    try:
+        return int(suffix.group(), 36)
+    except ValueError:
+        return 0
+
+
 def _workspace_labels() -> dict[str, str]:
     """workspace_id -> its real herdr ``label`` (tmux session_name)."""
     return {w["workspace_id"]: w.get("label", w["workspace_id"])
@@ -447,10 +482,13 @@ def _select_layout(parsed) -> int:
     # fake test harness's "wL-<n>" — extract the trailing digits either way
     # rather than assuming a separator (live-test-caught: the old rsplit("-")
     # crashed with ValueError on every real call, silently killing the shim
-    # process before it ever reached pane.move).
+    # process before it ever reached pane.move). NOTE: the positional suffix
+    # is base-36 past "9" ("pA", "pB", ...) in any tab whose pane counter has
+    # advanced far enough — see _positional_ordinal's docstring for the live
+    # crash this caused and the empirical proof of the base-36 counter.
     panes = sorted(
         (p for p in call("pane.list", {})["panes"] if p.get("tab_id") == tab_id),
-        key=lambda p: int(re.search(r"(\d+)$", p["pane_id"]).group()),
+        key=lambda p: _positional_ordinal(p["pane_id"]),
     )
     if len(panes) < 3:
         return 0  # leader + 0 or 1 teammate is already a valid main-vertical shape

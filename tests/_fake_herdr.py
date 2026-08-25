@@ -36,6 +36,8 @@ class FakeHerdrState:
         self.pane_text: dict[str, str] = {}
         self.aliases: dict[str, str] = {}  # e.g. HERDR_PANE_ID "p_5" -> "wLEAD-1"
         self._errors: dict[str, dict] = {}  # method -> error to return
+        self.layout: dict | None = None  # test-scripted `pane.layout` response
+        self.extra_workspaces: list[dict] = []  # test-added sibling sessions
 
     # --- test helpers -------------------------------------------------
     def fail(self, method: str, code: str = "boom", message: str = "failure") -> None:
@@ -129,6 +131,11 @@ class FakeHerdrState:
         self.pane_text[params["pane_id"]] += params.get("text", "")
         return {"type": "ok"}
 
+    def _m_pane_rename(self, params):
+        pane = self._require_pane(params["pane_id"])
+        pane["label"] = params.get("label")
+        return {"type": "pane_info", "pane": dict(pane)}
+
     def _m_pane_send_keys(self, params):
         self._require_pane(params["pane_id"])
         return {"type": "ok"}
@@ -147,6 +154,28 @@ class FakeHerdrState:
 
     def _m_pane_resize(self, params):
         return {"type": "pane_resize", "resize": {}}
+
+    def _m_pane_layout(self, params):
+        if self.layout is not None:
+            return {"type": "pane_layout", "layout": self.layout}
+        # Default: no splits registered — every pane fills the whole area, so
+        # any absolute-resize lookup finds no enclosing split and no-ops.
+        area = {"x": 0, "y": 0, "width": 200, "height": 50}
+        return {
+            "type": "pane_layout",
+            "layout": {
+                "area": dict(area),
+                "focused_pane_id": params["pane_id"],
+                "panes": [{"pane_id": p["pane_id"], "focused": p["focused"], "rect": dict(area)}
+                          for p in self.panes],
+                "splits": [],
+                "tab_id": self.tab, "workspace_id": self.workspace, "zoomed": False,
+            },
+        }
+
+    def _m_pane_move(self, params):
+        self._require_pane(params["pane_id"])
+        return {"type": "pane_move", "move_result": {"changed": True}}
 
     def _m_pane_close(self, params):
         pid = self.aliases.get(params["pane_id"], params["pane_id"])
@@ -168,8 +197,18 @@ class FakeHerdrState:
     def _m_workspace_list(self, params):
         return {
             "type": "workspace_list",
-            "workspaces": [{"workspace_id": self.workspace, "label": "fake", "focused": True}],
+            "workspaces": [{"workspace_id": self.workspace, "label": "fake", "focused": True},
+                            *self.extra_workspaces],
         }
+
+    def add_workspace(self, workspace_id: str, label: str) -> None:
+        """Test helper: register a sibling session for has-session/kill-session/list-sessions."""
+        self.extra_workspaces.append({"workspace_id": workspace_id, "label": label, "focused": False})
+
+    def _m_workspace_close(self, params):
+        self.extra_workspaces = [w for w in self.extra_workspaces
+                                  if w["workspace_id"] != params["workspace_id"]]
+        return {"type": "ok"}
 
 
 class _RpcError(Exception):

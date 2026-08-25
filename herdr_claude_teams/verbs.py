@@ -164,6 +164,38 @@ def _inject_tmux_pane(text: str, pane_sigil: str) -> str:
     return text
 
 
+def _exec_replace(text: str) -> str:
+    """Prefix the actual launched program (not `cd`) with `exec`, so the shell
+    process typing this command is replaced by it rather than just running it
+    as a foreground job.
+
+    Real tmux's `respawn-pane -k` is a genuine process-replacement primitive
+    (kill what's running, start the new command AS the pane's root process).
+    herdr's socket API has no equivalent RPC, so `-k` is emulated by typing
+    keystrokes into the pane's still-running shell (see _respawn_pane) — which
+    means without this, the launched agent runs as an ordinary foreground job
+    of that shell. The shell itself never exits, so herdr correctly never
+    auto-closes the pane when the agent quits (unlike real tmux, where the
+    agent IS the pane's root process and its exit closes the pane).
+
+    `exec cd <dir> && ...` would NOT replace anything — `cd` is a shell
+    builtin, and `exec`ing a builtin just runs it in place, leaving the shell
+    alive for the `&&`'d command that follows. So `exec` has to prefix the
+    command AFTER the `cd <dir> && `, not the whole string: `cd <dir> && exec
+    env TMUX_PANE=... <binary> <args>`. `env` itself execs its target without
+    forking, so the net effect is the shell's PID becomes the real agent
+    process, exactly matching real tmux's respawn-pane -k semantics.
+
+    Falls back to prefixing the whole string when there's no `cd ... && `
+    prefix (defensive default; no observed caller omits it).
+    """
+    marker = " && "
+    if marker in text:
+        head, sep, rest = text.partition(marker)
+        return f"{head}{sep}exec {rest}"
+    return f"exec {text}"
+
+
 # --- handlers --------------------------------------------------------
 
 def _split_window(parsed) -> int:
@@ -257,6 +289,28 @@ def _respawn_pane(parsed) -> int:
     post-2.1.234 call shapes without needing to distinguish them. `-c`/`-e`
     are still parsed (so they don't corrupt the positional command) but not
     acted on — no observed caller sets them.
+
+    UPDATE (2026-08-25): even with the Ctrl-C interrupt above, the pane's
+    shell process itself never dies — the launch command is still delivered
+    as ordinary keystrokes, so the agent runs as the shell's *foreground job*,
+    not as the pane's actual root process. Real tmux's respawn-pane -k is a
+    genuine process-replacement primitive (kill what's running, start the new
+    command AS the pane's root process, same as exec) — herdr has no RPC
+    equivalent, so this emulates it by prefixing the launched program with
+    `exec` (see _exec_replace) when `-k` is present. Once the agent is running
+    via exec, there's no shell left underneath it in that pane; when the
+    agent exits, herdr sees the pane's actual root process die and correctly
+    auto-closes + reflows the layout, matching real tmux. Only applied on the
+    -k path — split-window's own trailing-command delivery (_split_window,
+    the jcode-swarm shape) never process-replaced under real tmux either, so
+    it's deliberately left untouched.
+
+    Trade-off, not hidden: if the exec'd command fails to start (bad path,
+    missing binary), the shell is already gone — no fallback prompt left in
+    that pane to see the error or retry. This matches real tmux's respawn-pane
+    -k in the same failure case, so it isn't a regression, just a
+    user-visible behavior change from the shim's previous (accidentally more
+    forgiving) behavior.
     """
     target = parsed.value("-t") or ""
     pane_id = _require_target(target)
@@ -266,6 +320,8 @@ def _respawn_pane(parsed) -> int:
     if parsed.has("-k"):
         call("pane.send_text", {"pane_id": pane_id, "text": keys.translate_token("C-c")})
     text = _inject_tmux_pane(command, ids.to_tmux_pane(ids.from_tmux_target(target)))
+    if parsed.has("-k"):
+        text = _exec_replace(text)
     call("pane.send_text", {"pane_id": pane_id, "text": text + "\r"})
     return 0
 

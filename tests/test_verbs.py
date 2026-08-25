@@ -67,6 +67,22 @@ def test_split_window_with_trailing_command_spawns_it_and_follows_focus(monkeypa
         assert fake.state.pane("wL-1")["focused"] is False
 
 
+def test_split_window_trailing_command_is_not_exec_prefixed(monkeypatch, capsys):
+    # 2026-08-25 scope guard: the respawn-pane -k exec-prefix fix
+    # (_exec_replace) must NOT leak into _split_window's own trailing-command
+    # delivery (the jcode-swarm shape). That path never process-replaced
+    # under real tmux either — split-window's optional trailing command has
+    # always run as a foreground job of the freshly-split shell, same as
+    # real tmux's `split-window <cmd>` (as opposed to respawn-pane -k, which
+    # IS a process-replacement primitive in real tmux). Changing this would
+    # be a deviation from faithful tmux emulation, not a bug fix.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys,
+            ["split-window", "-t", "%term_1", "-h", "-c", "/tmp/x", "jcode", "-C", "/tmp/x"])
+        assert fake.state.pane_text["wL-2"] == "jcode -C /tmp/x\r"
+        assert "exec" not in fake.state.pane_text["wL-2"]
+
+
 def test_split_window_with_command_and_dash_d_keeps_leader_focused(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         run(fake, monkeypatch, capsys,
@@ -133,9 +149,10 @@ def test_respawn_pane_k_and_c_flags_do_not_corrupt_target(monkeypatch, capsys):
         code, _, _ = run(fake, monkeypatch, capsys,
                           ["respawn-pane", "-k", "-c", "/tmp", "-t", "%term_2", "cd /x && claude"])
         assert code == 0
-        # -k now sends a Ctrl-C interrupt before the command (see below) —
-        # -c is still parsed-but-ignored and must not leak into pane_text.
-        assert fake.state.pane_text["wL-2"] == "\x03cd /x && claude\r"
+        # -k now sends a Ctrl-C interrupt before the command, and exec-prefixes
+        # the launched program (see below) — -c is still parsed-but-ignored
+        # and must not leak into pane_text.
+        assert fake.state.pane_text["wL-2"] == "\x03cd /x && exec claude\r"
 
 
 def test_respawn_pane_dash_k_sends_ctrl_c_before_command_as_separate_call(monkeypatch, capsys):
@@ -156,7 +173,40 @@ def test_respawn_pane_dash_k_sends_ctrl_c_before_command_as_separate_call(monkey
         sends = [p for (m, p) in fake.state.requests if m == "pane.send_text"]
         assert len(sends) == 2
         assert sends[0] == {"pane_id": "wL-2", "text": "\x03"}
-        assert sends[1] == {"pane_id": "wL-2", "text": "cd /x && claude\r"}
+        assert sends[1] == {"pane_id": "wL-2", "text": "cd /x && exec claude\r"}
+
+
+def test_respawn_pane_dash_k_execs_the_launched_program_not_cd(monkeypatch, capsys):
+    # 2026-08-25: even with the Ctrl-C interrupt, the pane's shell process
+    # itself never died — the agent ran as the shell's foreground job, not
+    # as the pane's actual root process, so herdr never saw a reason to
+    # auto-close the pane when the agent exited (unlike real tmux, where
+    # respawn-pane -k genuinely replaces the pane's root process). Fixed by
+    # exec-prefixing the launched program. `exec` must land on `claude`, not
+    # on `cd` (a builtin — exec-ing it would just run it in place and leave
+    # the shell alive for the `&&`'d command that follows).
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        fake.state.requests.clear()
+        run(fake, monkeypatch, capsys,
+            ["respawn-pane", "-k", "-t", "%term_2", "cd /x && claude"])
+        sends = [p for (m, p) in fake.state.requests if m == "pane.send_text"]
+        assert sends[-1] == {"pane_id": "wL-2", "text": "cd /x && exec claude\r"}
+
+
+def test_respawn_pane_dash_k_exec_prefix_lands_after_tmux_pane_injection(monkeypatch, capsys):
+    # exec must prefix the actual `env ...` launch line, not land before the
+    # TMUX_PANE splice — ordering matters since _inject_tmux_pane runs first.
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h", "-P", "-F", "#{pane_id}"])
+        fake.state.requests.clear()
+        run(fake, monkeypatch, capsys,
+            ["respawn-pane", "-k", "-t", "%term_2", "cd /x && env A=1 claude --foo"])
+        sends = [p for (m, p) in fake.state.requests if m == "pane.send_text"]
+        assert sends[-1] == {
+            "pane_id": "wL-2",
+            "text": "cd /x && exec env TMUX_PANE=%term_2 A=1 claude --foo\r",
+        }
 
 
 def test_respawn_pane_without_dash_k_sends_no_interrupt(monkeypatch, capsys):

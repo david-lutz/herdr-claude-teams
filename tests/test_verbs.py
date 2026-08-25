@@ -471,6 +471,52 @@ def test_select_layout_main_vertical_equal_division_five_panes(monkeypatch, caps
             ["wL-1", "wL-2", "wL-3", "wL-4"]
 
 
+def test_select_layout_main_vertical_survives_base36_pane_ids(monkeypatch, capsys):
+    """A tab whose pane counter has passed decimal 9 uses base-36 continuation
+    ids ("pA", "pB", ...) — confirmed live 2026-08-25 by driving a real herdr
+    workspace's counter past 9 via repeated splits. The old decimal-only
+    ``int(re.search(r"(\\d+)$", ...).group())`` sort key raised AttributeError
+    on any id with no trailing decimal digit at all, silently killing the
+    handler before any pane.move call — this is what broke the real agenta
+    session's layout. Sort order (not just crash-freedom) must also stay
+    correct once ids run 1..9, A, B, C.
+    """
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])
+        run(fake, monkeypatch, capsys, ["split-window", "-t", "%term_1", "-h"])
+        # Relabel the fake harness's decimal ids to the real base-36 shape a
+        # long-lived tab would actually have at this point in its history.
+        fake.state.panes[0]["pane_id"] = "wL-9"
+        fake.state.panes[1]["pane_id"] = "wL-A"
+        fake.state.panes[2]["pane_id"] = "wL-B"
+        fake.state.layout = _scripted_layout(fake, ratio=0.3)
+        fake.state.layout["focused_pane_id"] = "wL-9"
+        code, _, _ = run(fake, monkeypatch, capsys, ["select-layout", "-t", "wL:1", "main-vertical"])
+        assert code == 0
+        moves = move_params(fake)
+        assert len(moves) == 4
+        eject1, eject2, reinsert1, reinsert2 = moves
+        # main = wL-9 (lowest ordinal), stack = wL-A, wL-B in that order —
+        # proves base-36 parsing, not just crash-freedom (a naive fallback
+        # to 0 for every non-decimal id would produce reinsert order based
+        # on list order alone, which happens to coincide here only for A
+        # before B; the real assertion is that wL-9 is correctly first).
+        assert eject1["pane_id"] == "wL-A"
+        assert eject2["pane_id"] == "wL-B"
+        assert reinsert1["destination"]["target_pane_id"] == "wL-9"
+        assert reinsert2["destination"]["target_pane_id"] == "wL-A"
+
+
+def test_positional_ordinal_orders_base36_after_decimal():
+    from herdr_claude_teams.verbs import _positional_ordinal
+    assert _positional_ordinal("wL:p9") < _positional_ordinal("wL:pA")
+    assert _positional_ordinal("wL:pA") < _positional_ordinal("wL:pB")
+    assert _positional_ordinal("wL:pB") < _positional_ordinal("wL:pC")
+    assert _positional_ordinal("wL-9") == 9
+    assert _positional_ordinal("wL-A") == 10
+    assert _positional_ordinal("wL:p!!!") == 0  # no trailing alphanumeric run at all
+
+
 @pytest.mark.parametrize("teammate_count", [0, 1])
 def test_select_layout_main_vertical_noop_below_three_panes(monkeypatch, capsys, teammate_count):
     with FakeHerdr(leader_pane="wL-1") as fake:

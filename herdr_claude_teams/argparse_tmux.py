@@ -28,18 +28,21 @@ ALIASES: dict[str, str] = {
     "neww": "new-window",
     "new": "new-session",
     "has": "has-session",
+    "respawnp": "respawn-pane",
 }
 
 # canonical verb -> flags that consume a following value.
 _VALUE_FLAGS: dict[str, set[str]] = {
     "split-window": {"-t", "-l", "-p", "-c", "-F", "-e", "-x", "-y"},
     "send-keys": {"-t", "-N"},
+    "respawn-pane": {"-t", "-c", "-e"},
     "capture-pane": {"-t", "-S", "-E", "-b"},
     "display-message": {"-t", "-F", "-c"},
     "list-panes": {"-t", "-F", "-f"},
     "list-windows": {"-t", "-F", "-f"},
     "select-pane": {"-t", "-T", "-P"},
     "select-window": {"-t"},
+    "select-layout": {"-t"},
     "kill-pane": {"-t"},
     "kill-window": {"-t"},
     "resize-pane": {"-t", "-x", "-y"},
@@ -47,6 +50,8 @@ _VALUE_FLAGS: dict[str, set[str]] = {
     "new-window": {"-t", "-n", "-c", "-F", "-e"},
     "new-session": {"-s", "-n", "-c", "-F", "-x", "-y", "-e", "-t"},
     "has-session": {"-t"},
+    "kill-session": {"-t"},
+    "list-sessions": {"-F"},
 }
 
 # canonical verb -> boolean flags (present/absent, no value).
@@ -59,6 +64,7 @@ _BOOL_FLAGS: dict[str, set[str]] = {
     "list-windows": {"-a"},
     "select-pane": {"-L", "-R", "-U", "-D", "-l", "-d", "-e", "-g", "-m", "-M", "-Z"},
     "select-window": {"-l", "-n", "-p", "-T", "-a"},
+    "select-layout": {"-E", "-n", "-o", "-p"},
     "kill-pane": {"-a"},
     "kill-window": {"-a"},
     "resize-pane": {"-L", "-R", "-U", "-D", "-Z", "-M", "-T"},
@@ -66,6 +72,7 @@ _BOOL_FLAGS: dict[str, set[str]] = {
     "new-window": {"-a", "-d", "-k", "-P", "-b", "-S"},
     "new-session": {"-d", "-A", "-D", "-P", "-E", "-X"},
     "has-session": set(),
+    "respawn-pane": {"-k"},
 }
 
 
@@ -104,6 +111,13 @@ def parse(verb: str, args: list[str]) -> Parsed:
     while i < n:
         arg = args[i]
         if end_of_flags or arg == "-" or not arg.startswith("-"):
+            # Once the first non-flag positional appears, tmux stops parsing
+            # flags entirely (non-permuting getopt behavior) — everything
+            # after is the shell-command and ITS OWN args verbatim, e.g.
+            # `split-window -h -t X jcode -C dir` must not have jcode's own
+            # -C swallowed as an unrecognized tmux boolean flag (it was,
+            # before this fix — silently dropped, corrupting the command).
+            end_of_flags = True
             parsed.positional.append(arg)
             i += 1
             continue

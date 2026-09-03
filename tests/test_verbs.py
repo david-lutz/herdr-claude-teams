@@ -691,6 +691,47 @@ def test_kill_session_on_vanished_session_is_benign_success(monkeypatch, capsys)
         assert "workspace.close" not in fake.state.methods()
 
 
+# 2026-09-03 — new-session unconditionally minted a fresh top-level workspace
+# on every call, with no check for an existing workspace already holding that
+# label (unlike has-session/kill-session, which already resolve by label via
+# _find_workspace). Confirmed live in herdr-server.log 2026-08-31 06:43-06:50:
+# Agent Teams retrying `new-session -s <name>` after a teammate pane died
+# minted three separate duplicate-labeled workspaces in ~7 minutes, one per
+# retry. Real tmux refuses a duplicate `new-session -s X` outright.
+
+def test_new_session_creates_workspace_when_label_is_free(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        code, out, _ = run(fake, monkeypatch, capsys, ["new-session", "-s", "closefix", "-P"])
+        assert code == 0
+        assert out.strip()  # printed the new pane's tmux-shaped id
+        assert ("workspace.create", {"focus": False, "label": "closefix"}) in fake.state.requests
+        assert any(w["label"] == "closefix" for w in fake.state.extra_workspaces)
+
+
+def test_new_session_duplicate_label_is_refused_not_duplicated(monkeypatch, capsys):
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        fake.state.add_workspace("wEXISTING", "closefix")
+        code, out, err = run(fake, monkeypatch, capsys, ["new-session", "-s", "closefix"])
+        assert code == 1
+        assert "duplicate session: closefix" in err
+        assert out == ""
+        # no second workspace was minted — still exactly the one pre-seeded
+        assert [w["workspace_id"] for w in fake.state.extra_workspaces] == ["wEXISTING"]
+        assert "workspace.create" not in fake.state.methods()
+
+
+def test_new_session_retry_loop_no_longer_multiplies_workspaces(monkeypatch, capsys):
+    """Regression for the actual 2026-08-31 incident: three retries of the
+    same `new-session -s <name>` (Agent Teams recreating a dead teammate)
+    must land on one workspace, not three."""
+    with FakeHerdr(leader_pane="wL-1") as fake:
+        first, _, _ = run(fake, monkeypatch, capsys, ["new-session", "-s", "prcheck"])
+        second, _, _ = run(fake, monkeypatch, capsys, ["new-session", "-s", "prcheck"])
+        third, _, _ = run(fake, monkeypatch, capsys, ["new-session", "-s", "prcheck"])
+        assert (first, second, third) == (0, 1, 1)
+        assert len([w for w in fake.state.extra_workspaces if w["label"] == "prcheck"]) == 1
+
+
 def test_list_sessions_one_real_label_per_line(monkeypatch, capsys):
     with FakeHerdr(leader_pane="wL-1") as fake:
         fake.state.add_workspace("wA", "agenta")

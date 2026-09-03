@@ -205,6 +205,21 @@ class FakeHerdrState:
         """Test helper: register a sibling session for has-session/kill-session/list-sessions."""
         self.extra_workspaces.append({"workspace_id": workspace_id, "label": label, "focused": False})
 
+    def _m_workspace_create(self, params):
+        ws = f"w{len(self.extra_workspaces) + 1}"
+        pane = {
+            "pane_id": f"{ws}-1",
+            "terminal_id": self._next_term(),
+            "tab_id": f"{ws}:1",
+            "workspace_id": ws,
+            "focused": bool(params.get("focus", False)),
+        }
+        self.panes.append(pane)
+        self.extra_workspaces.append(
+            {"workspace_id": ws, "label": params.get("label", ws), "focused": False}
+        )
+        return {"type": "workspace_created", "workspace_id": ws, "root_pane": {"pane_id": pane["pane_id"]}}
+
     def _m_workspace_close(self, params):
         self.extra_workspaces = [w for w in self.extra_workspaces
                                   if w["workspace_id"] != params["workspace_id"]]

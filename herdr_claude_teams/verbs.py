@@ -570,9 +570,22 @@ def _new_window(parsed) -> int:
 
 
 def _new_session(parsed) -> int:
+    # 2026-09-03: real tmux refuses `new-session -s X` when session X already
+    # exists ("duplicate session: X", exit 1) — this had no such check, so
+    # every retry (e.g. Agent Teams recreating a teammate whose pane died, or
+    # every teammate at once after a herdr restart wipes all panes) blindly
+    # minted another top-level workspace under the same label instead of
+    # erroring. Confirmed live in herdr-server.log 2026-08-31 06:43-06:50:
+    # three separate workspace.create calls for one retry loop. Mirrors the
+    # label-lookup `_has_session`/`_kill_session` already use below.
+    label = parsed.value("-s") or parsed.value("-n")
     params = {"focus": False}
-    if parsed.value("-s") or parsed.value("-n"):
-        params["label"] = parsed.value("-s") or parsed.value("-n")
+    if label:
+        params["label"] = label
+        existing = _find_workspace(label, call("workspace.list", {})["workspaces"])
+        if existing is not None:
+            sys.stderr.write(f"duplicate session: {label}\n")
+            return 1
     result = call("workspace.create", params)
     if parsed.has("-P"):
         _print(ids.to_tmux_pane(result["root_pane"]["pane_id"]))

@@ -29,6 +29,16 @@ def test_double_dash_ends_flag_parsing():
     assert not p.has("-l")
 
 
+def test_first_positional_ends_flag_parsing_non_permuting():
+    # Real tmux/getopt non-permuting behavior: once the shell-command starts,
+    # its OWN flags (e.g. jcode's `-C`, unrelated to split-window's flags)
+    # must not be swallowed as further tmux flags. Before this fix, `-C` here
+    # was silently dropped as an unrecognized boolean, corrupting the command.
+    p = parse("split-window", ["-t", "%0", "-h", "-c", "/tmp/x", "jcode", "-C", "/tmp/x", "-p", "openai"])
+    assert p.value("-t") == "%0" and p.value("-c") == "/tmp/x" and p.has("-h")
+    assert p.positional == ["jcode", "-C", "/tmp/x", "-p", "openai"]
+
+
 def test_clustered_single_char_flags_expand():
     p = parse("split-window", ["-vP"])
     assert p.has("-v") and p.has("-P")
